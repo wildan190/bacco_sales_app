@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../config/api_constants.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/api_service.dart';
 import '../../widgets/text_editing_controller_scope.dart';
@@ -38,38 +39,79 @@ class _LoginScreenState extends State<LoginScreen> {
       context: context,
       builder: (ctx) => TextEditingControllerScope(
         initialValues: [apiService.baseUrl],
-        builder: (ctx, controllers) => AlertDialog(
-          title: const Text('Server API URL'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Sesuaikan Base URL backend jika menggunakan emulator atau IP fisik:\n• Android Emulator: http://10.0.2.2:8000/api\n• iOS / Web / macOS: http://127.0.0.1:8000/api\n• Physical Device: http://<IP-LAN>:8000/api',
-                style: TextStyle(fontSize: 12, color: Colors.black54),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controllers[0],
-                decoration: const InputDecoration(
-                  labelText: 'Base URL',
-                  border: OutlineInputBorder(),
+        builder: (dialogCtx, controllers) => AlertDialog(
+          title: const Text('Pengaturan Server API'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Pilih preset server atau masukkan URL kustom:',
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Production Web', style: TextStyle(fontSize: 11)),
+                      selected: controllers[0].text == ApiConstants.productionBaseUrl,
+                      onSelected: (_) {
+                        setState(() {
+                          controllers[0].text = ApiConstants.productionBaseUrl;
+                        });
+                      },
+                    ),
+                    ChoiceChip(
+                      label: const Text('Android Emulator (10.0.2.2)', style: TextStyle(fontSize: 11)),
+                      selected: controllers[0].text.contains('10.0.2.2'),
+                      onSelected: (_) {
+                        setState(() {
+                          controllers[0].text = 'http://10.0.2.2:8000/api';
+                        });
+                      },
+                    ),
+                    ChoiceChip(
+                      label: const Text('Localhost (127.0.0.1)', style: TextStyle(fontSize: 11)),
+                      selected: controllers[0].text.contains('127.0.0.1'),
+                      onSelected: (_) {
+                        setState(() {
+                          controllers[0].text = 'http://127.0.0.1:8000/api';
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: controllers[0],
+                  decoration: const InputDecoration(
+                    labelText: 'Base URL Server API',
+                    border: OutlineInputBorder(),
+                    hintText: 'https://...',
+                  ),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
+              onPressed: () => Navigator.pop(dialogCtx),
               child: const Text('Batal'),
             ),
             ElevatedButton(
               onPressed: () async {
                 final url = controllers[0].text.trim();
                 await apiService.setBaseUrl(url);
-                if (mounted) Navigator.pop(ctx);
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text('URL diubah ke: $url')));
+                if (mounted) {
+                  setState(() {});
+                  Navigator.pop(dialogCtx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Server API diubah ke: $url')),
+                  );
+                }
               },
               child: const Text('Simpan'),
             ),
@@ -165,6 +207,36 @@ class _LoginScreenState extends State<LoginScreen> {
                   fontWeight: FontWeight.w500,
                 ),
               ),
+              if (kDebugMode) ...[
+                const SizedBox(height: 8),
+                GestureDetector(
+                  onTap: _showServerSettings,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.brown.shade100,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.link_rounded, size: 14, color: Colors.brown.shade900),
+                        const SizedBox(width: 4),
+                        Text(
+                          'API: ${ApiService().baseUrl}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.brown.shade900,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(Icons.edit, size: 12, color: Colors.brown.shade800),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 28),
 
               // Login Form Card

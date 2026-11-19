@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_constants.dart';
 import 'expiring_memory_cache.dart';
+import 'local_storage_service.dart';
 
 class ApiService {
   static final ApiService _instance = ApiService._internal();
@@ -193,20 +194,63 @@ class ApiService {
     throw Exception(data['message'] ?? 'Gagal mengambil profil.');
   }
 
+  /// Ping server to verify connectivity
+  Future<bool> pingServer() async {
+    try {
+      final response = await http
+          .get(_uri(ApiConstants.me), headers: _headers())
+          .timeout(const Duration(seconds: 4));
+      return response.statusCode >= 200 && response.statusCode < 500;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Batch sync offline data (visits & orders)
+  Future<Map<String, dynamic>> syncOfflineData(Map<String, dynamic> payload) async {
+    final response = await _post(
+      _uri('/sync/offline-data'),
+      body: jsonEncode(payload),
+    );
+    final data = jsonDecode(response.body);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      _invalidateGetCache();
+      return data as Map<String, dynamic>;
+    }
+    throw Exception(data['message'] ?? 'Gagal memproses sinkronisasi offline.');
+  }
+
   // --- Stores ---
   Future<List<dynamic>> getStores({
     String? search,
     bool forceRefresh = false,
   }) async {
-    final response = await _get(
-      _uri(ApiConstants.stores, {'all': '1', 'search': search}),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data['data'] ?? [];
+    try {
+      final response = await _get(
+        _uri(ApiConstants.stores, {'all': '1', 'search': search}),
+        forceRefresh: forceRefresh,
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        final list = (data['data'] as List<dynamic>?) ?? [];
+        if (search == null || search.isEmpty) {
+          await LocalStorageService().saveStores(list);
+        }
+        return list;
+      }
+    } catch (_) {
+      // Offline fallback
     }
-    throw Exception(data['message'] ?? 'Gagal memuat toko.');
+    final cached = await LocalStorageService().getStores();
+    if (search != null && search.isNotEmpty) {
+      final query = search.toLowerCase();
+      return cached.where((s) {
+        final name = (s['name'] ?? '').toString().toLowerCase();
+        final address = (s['address'] ?? '').toString().toLowerCase();
+        return name.contains(query) || address.contains(query);
+      }).toList();
+    }
+    return cached;
   }
 
   String _multipartFieldValue(dynamic value) {
@@ -299,19 +343,36 @@ class ApiService {
     bool inStock = false,
     bool forceRefresh = false,
   }) async {
-    final response = await _get(
-      _uri(ApiConstants.products, {
-        'all': '1',
-        'search': search,
-        'in_stock': inStock ? '1' : null,
-      }),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data['data'] ?? [];
+    try {
+      final response = await _get(
+        _uri(ApiConstants.products, {
+          'all': '1',
+          'search': search,
+          'in_stock': inStock ? '1' : null,
+        }),
+        forceRefresh: forceRefresh,
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        final list = (data['data'] as List<dynamic>?) ?? [];
+        if (search == null || search.isEmpty) {
+          await LocalStorageService().saveProducts(list);
+        }
+        return list;
+      }
+    } catch (_) {
+      // Offline fallback
     }
-    throw Exception(data['message'] ?? 'Gagal memuat produk.');
+    final cached = await LocalStorageService().getProducts();
+    if (search != null && search.isNotEmpty) {
+      final query = search.toLowerCase();
+      return cached.where((p) {
+        final name = (p['name'] ?? '').toString().toLowerCase();
+        final sku = (p['sku'] ?? '').toString().toLowerCase();
+        return name.contains(query) || sku.contains(query);
+      }).toList();
+    }
+    return cached;
   }
 
   Future<Map<String, dynamic>> createProduct(Map<String, dynamic> productData) async {
@@ -626,19 +687,25 @@ class ApiService {
     int? userId,
     bool forceRefresh = false,
   }) async {
-    final response = await _get(
-      _uri(ApiConstants.schedules, {
-        'date': date,
-        'status': status,
-        'user_id': userId,
-      }),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data['data'] ?? [];
+    try {
+      final response = await _get(
+        _uri(ApiConstants.schedules, {
+          'date': date,
+          'status': status,
+          'user_id': userId,
+        }),
+        forceRefresh: forceRefresh,
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        final list = (data['data'] as List<dynamic>?) ?? [];
+        await LocalStorageService().saveSchedules(list);
+        return list;
+      }
+    } catch (_) {
+      // Offline fallback
     }
-    throw Exception(data['message'] ?? 'Gagal memuat jadwal kunjungan.');
+    return LocalStorageService().getSchedules();
   }
 
   Future<Map<String, dynamic>> createSchedule(Map<String, dynamic> scheduleData) async {
@@ -714,14 +781,24 @@ class ApiService {
 
   /// GET /api/sales/inventory/products – returns carried stock for today's POS
   Future<Map<String, dynamic>> getSalesInventoryProducts() async {
-    final response = await _get(
-      _uri(ApiConstants.salesInventoryProducts),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return data as Map<String, dynamic>;
+    try {
+      final response = await _get(
+        _uri(ApiConstants.salesInventoryProducts),
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final result = data as Map<String, dynamic>;
+        await LocalStorageService().saveCarriedProducts(result);
+        return result;
+      }
+    } catch (_) {
+      // Offline fallback
     }
-    throw Exception(data['message'] ?? 'Gagal mengambil stok bawaan untuk POS.');
+    final cached = await LocalStorageService().getCarriedProducts();
+    if (cached != null) {
+      return cached;
+    }
+    throw Exception('Gagal mengambil stok bawaan untuk POS (Offline).');
   }
 
   /// GET /api/sales/inventory/history?page=&per_page=&start_date=&end_date=

@@ -61,4 +61,26 @@ class Product {
       barcodes: barcodeList,
     );
   }
+
+  Product copyWith({
+    int? id,
+    String? name,
+    String? sku,
+    String? description,
+    double? price,
+    int? stock,
+    bool? isActive,
+    List<ProductBarcode>? barcodes,
+  }) {
+    return Product(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      sku: sku ?? this.sku,
+      description: description ?? this.description,
+      price: price ?? this.price,
+      stock: stock ?? this.stock,
+      isActive: isActive ?? this.isActive,
+      barcodes: barcodes ?? this.barcodes,
+    );
+  }
 }

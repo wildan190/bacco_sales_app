@@ -1,8 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../models/store.dart';
 import '../models/visit.dart';
 import '../services/api_service.dart';
+import '../services/local_storage_service.dart';
+import '../services/offline_sync_service.dart';
 
 class StoreProvider extends ChangeNotifier {
   final ApiService _apiService = ApiService();
@@ -245,14 +248,55 @@ class StoreProvider extends ChangeNotifier {
         longitude: longitude,
       );
       final visit = StoreVisit.fromJson(res);
+      await LocalStorageService().markStoreVisitedToday(storeId);
       // Refresh stores so the visit label updates immediately
       await loadStores();
       return visit;
     } catch (e) {
-      _errorMessage = e.toString().replaceAll('Exception: ', '');
-      _isLoading = false;
-      notifyListeners();
-      return null;
+      // Offline fallback: queue visit locally & mark visited
+      try {
+        final clientUuid = 'visit_${DateTime.now().millisecondsSinceEpoch}_$storeId';
+        final nowStr = DateTime.now().toIso8601String().replaceAll('T', ' ').substring(0, 19);
+        String? base64Photo = photoBase64;
+        if (photoFile != null && photoFile.existsSync()) {
+          try {
+            base64Photo = base64Encode(photoFile.readAsBytesSync());
+          } catch (_) {}
+        }
+
+        final offlineVisitMap = {
+          'client_uuid': clientUuid,
+          'store_id': storeId,
+          'notes': notes,
+          'photo_base64': base64Photo,
+          'latitude': latitude,
+          'longitude': longitude,
+          'visited_at': nowStr,
+        };
+
+        await LocalStorageService().enqueueVisit(offlineVisitMap);
+        OfflineSyncService().markOffline();
+
+        final offlineVisit = StoreVisit(
+          id: 0,
+          userId: 0,
+          storeId: storeId,
+          visitedAt: DateTime.now().toIso8601String(),
+          notes: notes,
+          latitude: latitude,
+          longitude: longitude,
+          salesName: 'Sales (Offline)',
+        );
+
+        _isLoading = false;
+        notifyListeners();
+        return offlineVisit;
+      } catch (queueError) {
+        _errorMessage = queueError.toString().replaceAll('Exception: ', '');
+        _isLoading = false;
+        notifyListeners();
+        return null;
+      }
     }
   }
 }

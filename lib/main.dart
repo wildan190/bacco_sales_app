@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:google_maps_flutter_android/google_maps_flutter_android.dart';
@@ -10,6 +11,7 @@ import 'providers/pos_provider.dart';
 import 'providers/product_provider.dart';
 import 'providers/schedule_provider.dart';
 import 'providers/store_provider.dart';
+import 'services/offline_sync_service.dart';
 import 'screens/admin/admin_main_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/sales/sales_main_screen.dart';
@@ -51,6 +53,7 @@ class BaccoApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => AuthProvider()..checkAuthStatus(),
         ),
+        ChangeNotifierProvider(create: (_) => OfflineSyncService()..init()),
         ChangeNotifierProvider(create: (_) => StoreProvider()),
         ChangeNotifierProvider(create: (_) => ProductProvider()),
         ChangeNotifierProvider(create: (_) => PosProvider()),
@@ -59,7 +62,7 @@ class BaccoApp extends StatelessWidget {
       ],
       child: MaterialApp(
         title: 'Bacco Kanvas',
-        debugShowCheckedModeBanner: false,
+        debugShowCheckedModeBanner: kDebugMode,
         locale: const Locale('id', 'ID'),
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         supportedLocales: const [Locale('id', 'ID'), Locale('en', 'US')],
