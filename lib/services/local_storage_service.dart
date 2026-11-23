@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'offline_sync_service.dart';
 
 class LocalStorageService {
   static final LocalStorageService _instance = LocalStorageService._internal();
@@ -92,7 +93,7 @@ class LocalStorageService {
   Future<void> markStoreVisitedToday(int storeId) async {
     final prefs = await _asyncPrefs;
     final today = DateTime.now().toIso8601String().substring(0, 10);
-    final key = '$_keyVisitedStoreIds\_$today';
+    final key = '${_keyVisitedStoreIds}_$today';
     final currentList = prefs.getStringList(key) ?? [];
     if (!currentList.contains(storeId.toString())) {
       currentList.add(storeId.toString());
@@ -103,7 +104,7 @@ class LocalStorageService {
   Future<bool> isStoreVisitedToday(int storeId) async {
     final prefs = await _asyncPrefs;
     final today = DateTime.now().toIso8601String().substring(0, 10);
-    final key = '$_keyVisitedStoreIds\_$today';
+    final key = '${_keyVisitedStoreIds}_$today';
     final currentList = prefs.getStringList(key) ?? [];
     return currentList.contains(storeId.toString());
   }
@@ -120,6 +121,7 @@ class LocalStorageService {
     if (storeId != null) {
       await markStoreVisitedToday(int.parse(storeId.toString()));
     }
+    OfflineSyncService().refreshAndAutoSync();
   }
 
   Future<List<Map<String, dynamic>>> getVisitsQueue() async {
@@ -152,6 +154,7 @@ class LocalStorageService {
     final queue = await getOrdersQueue();
     queue.add(orderData);
     await prefs.setString(_keyOrdersQueue, jsonEncode(queue));
+    OfflineSyncService().refreshAndAutoSync();
   }
 
   Future<List<Map<String, dynamic>>> getOrdersQueue() async {

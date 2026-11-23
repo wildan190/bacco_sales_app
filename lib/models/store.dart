@@ -77,4 +77,46 @@ class Store {
       'can_pos': canPos,
     };
   }
+
+  Store copyWith({
+    int? id,
+    String? name,
+    String? ownerName,
+    String? phone,
+    String? address,
+    double? latitude,
+    double? longitude,
+    String? notes,
+    String? photoUrl,
+    int? assignedSalesId,
+    String? assignedSalesName,
+    String? scheduleFrequency,
+    bool? isActive,
+    String? visitedLabel,
+    bool? isVisited,
+    bool? isCheckedInToday,
+    bool? canPos,
+    Map<String, dynamic>? lastVisit,
+  }) {
+    return Store(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      ownerName: ownerName ?? this.ownerName,
+      phone: phone ?? this.phone,
+      address: address ?? this.address,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      notes: notes ?? this.notes,
+      photoUrl: photoUrl ?? this.photoUrl,
+      assignedSalesId: assignedSalesId ?? this.assignedSalesId,
+      assignedSalesName: assignedSalesName ?? this.assignedSalesName,
+      scheduleFrequency: scheduleFrequency ?? this.scheduleFrequency,
+      isActive: isActive ?? this.isActive,
+      visitedLabel: visitedLabel ?? this.visitedLabel,
+      isVisited: isVisited ?? this.isVisited,
+      isCheckedInToday: isCheckedInToday ?? this.isCheckedInToday,
+      canPos: canPos ?? this.canPos,
+      lastVisit: lastVisit ?? this.lastVisit,
+    );
+  }
 }

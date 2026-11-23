@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_constants.dart';
 import 'expiring_memory_cache.dart';
 import 'local_storage_service.dart';
+import 'offline_sync_service.dart';
 
 class ApiService {
   static final ApiService _instance = ApiService._internal();
@@ -115,14 +116,23 @@ class ApiService {
     bool forceRefresh = false,
   }) async {
     final cacheKey = '$_authCacheScope|$uri';
-    return _getResponseCache.getOrLoad(
-      cacheKey,
-      load: () => http.get(uri, headers: _headers()).timeout(_timeout),
-      forceRefresh: forceRefresh,
-      shouldCache: (response) =>
-          response.statusCode == 200 &&
-          response.bodyBytes.length <= _maxCachedResponseBytes,
-    );
+    try {
+      final response = await _getResponseCache.getOrLoad(
+        cacheKey,
+        load: () => http.get(uri, headers: _headers()).timeout(_timeout),
+        forceRefresh: forceRefresh,
+        shouldCache: (res) =>
+            res.statusCode == 200 &&
+            res.bodyBytes.length <= _maxCachedResponseBytes,
+      );
+      if (response.statusCode >= 200 && response.statusCode < 500) {
+        OfflineSyncService().markOnline();
+      }
+      return response;
+    } catch (e) {
+      OfflineSyncService().markOffline();
+      rethrow;
+    }
   }
 
   void _invalidateGetCache() {
@@ -130,31 +140,49 @@ class ApiService {
   }
 
   Future<http.Response> _post(Uri uri, {Object? body}) async {
-    final response = await http
-        .post(uri, headers: _headers(), body: body)
-        .timeout(_timeout);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      _invalidateGetCache();
+    try {
+      final response = await http
+          .post(uri, headers: _headers(), body: body)
+          .timeout(_timeout);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        _invalidateGetCache();
+        OfflineSyncService().markOnline();
+      }
+      return response;
+    } catch (e) {
+      OfflineSyncService().markOffline();
+      rethrow;
     }
-    return response;
   }
 
   Future<http.Response> _put(Uri uri, {Object? body}) async {
-    final response = await http
-        .put(uri, headers: _headers(), body: body)
-        .timeout(_timeout);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      _invalidateGetCache();
+    try {
+      final response = await http
+          .put(uri, headers: _headers(), body: body)
+          .timeout(_timeout);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        _invalidateGetCache();
+        OfflineSyncService().markOnline();
+      }
+      return response;
+    } catch (e) {
+      OfflineSyncService().markOffline();
+      rethrow;
     }
-    return response;
   }
 
   Future<http.Response> _delete(Uri uri) async {
-    final response = await http.delete(uri, headers: _headers()).timeout(_timeout);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      _invalidateGetCache();
+    try {
+      final response = await http.delete(uri, headers: _headers()).timeout(_timeout);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        _invalidateGetCache();
+        OfflineSyncService().markOnline();
+      }
+      return response;
+    } catch (e) {
+      OfflineSyncService().markOffline();
+      rethrow;
     }
-    return response;
   }
 
   // --- Auth ---

@@ -16,6 +16,7 @@ class OfflineSyncService extends ChangeNotifier {
   int _pendingCount = 0;
   String? _syncMessage;
   Timer? _connectivityTimer;
+  Timer? _autoHideTimer;
 
   bool get isOnline => _isOnline;
   bool get isSyncing => _isSyncing;
@@ -23,17 +24,19 @@ class OfflineSyncService extends ChangeNotifier {
   String? get syncMessage => _syncMessage;
 
   void init() {
-    _refreshPendingCount();
+    refreshAndAutoSync();
     _startConnectivityMonitoring();
   }
 
   void disposeService() {
     _connectivityTimer?.cancel();
+    _autoHideTimer?.cancel();
   }
 
   void _startConnectivityMonitoring() {
     _connectivityTimer?.cancel();
-    _connectivityTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+    // Poll connectivity every 5 seconds for fast real-time response
+    _connectivityTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       checkConnectivity();
     });
   }
@@ -61,23 +64,24 @@ class OfflineSyncService extends ChangeNotifier {
   void markOffline() {
     if (_isOnline) {
       _isOnline = false;
-      notifyListeners();
     }
+    refreshAndAutoSync();
   }
 
   void markOnline() {
     if (!_isOnline) {
       _isOnline = true;
-      notifyListeners();
-      if (_pendingCount > 0 && !_isSyncing) {
-        syncPendingData();
-      }
     }
+    refreshAndAutoSync();
   }
 
-  Future<void> _refreshPendingCount() async {
+  Future<void> refreshAndAutoSync() async {
     _pendingCount = await _storage.getPendingQueueCount();
     notifyListeners();
+
+    if (_isOnline && _pendingCount > 0 && !_isSyncing) {
+      syncPendingData();
+    }
   }
 
   Future<void> syncPendingData() async {
@@ -88,12 +92,14 @@ class OfflineSyncService extends ChangeNotifier {
 
     if (visitsQueue.isEmpty && ordersQueue.isEmpty) {
       _pendingCount = 0;
+      _isSyncing = false;
       notifyListeners();
       return;
     }
 
     _isSyncing = true;
-    _syncMessage = 'Menyingkronkan data offline (${visitsQueue.length + ordersQueue.length} data)...';
+    _autoHideTimer?.cancel();
+    _syncMessage = 'Menyingkronkan ${visitsQueue.length + ordersQueue.length} data offline...';
     notifyListeners();
 
     try {
@@ -122,12 +128,24 @@ class OfflineSyncService extends ChangeNotifier {
       }
 
       _isOnline = true;
-      _syncMessage = 'Sinkronisasi offline berhasil diselesaikan!';
+      _syncMessage = 'Sinkronisasi otomatis selesai! ✅';
+      _pendingCount = await _storage.getPendingQueueCount();
+      notifyListeners();
+
+      // Auto-hide success message after 3 seconds
+      _autoHideTimer?.cancel();
+      _autoHideTimer = Timer(const Duration(seconds: 3), () {
+        if (_pendingCount == 0 && !_isSyncing) {
+          _syncMessage = null;
+          notifyListeners();
+        }
+      });
     } catch (e) {
       _syncMessage = 'Gagal sinkronisasi: ${e.toString().replaceAll('Exception: ', '')}';
     } finally {
       _isSyncing = false;
-      await _refreshPendingCount();
+      _pendingCount = await _storage.getPendingQueueCount();
+      notifyListeners();
     }
   }
 }

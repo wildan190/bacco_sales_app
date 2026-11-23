@@ -11,6 +11,7 @@ class StoreProvider extends ChangeNotifier {
   final ApiService _apiService = ApiService();
 
   List<Store> _stores = [];
+  final Set<int> _localVisitedStoreIds = {};
   bool _isLoading = false;
   String? _errorMessage;
 
@@ -24,6 +25,10 @@ class StoreProvider extends ChangeNotifier {
   List<Store> get stores => _stores;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+
+  bool isStoreCheckedIn(Store store) {
+    return store.canPos || store.isCheckedInToday || _localVisitedStoreIds.contains(store.id);
+  }
 
   List<StoreVisit> get visits => _visits;
   bool get isVisitsLoading => _isVisitsLoading;
@@ -118,6 +123,15 @@ class StoreProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> _syncLocalVisitedIds() async {
+    final storage = LocalStorageService();
+    for (final s in _stores) {
+      if (await storage.isStoreVisitedToday(s.id)) {
+        _localVisitedStoreIds.add(s.id);
+      }
+    }
+  }
+
   Future<void> loadStores({
     String? search,
     bool forceRefresh = false,
@@ -132,6 +146,19 @@ class StoreProvider extends ChangeNotifier {
         forceRefresh: forceRefresh,
       );
       _stores = rawList.map((item) => Store.fromJson(item as Map<String, dynamic>)).toList();
+      await _syncLocalVisitedIds();
+
+      // Override visited status for locally visited stores
+      _stores = _stores.map((s) {
+        if (_localVisitedStoreIds.contains(s.id)) {
+          return s.copyWith(
+            isCheckedInToday: true,
+            canPos: true,
+            visitedLabel: s.visitedLabel ?? 'Toko telah dikunjungi hari ini',
+          );
+        }
+        return s;
+      }).toList();
     } catch (e) {
       _errorMessage = e.toString().replaceAll('Exception: ', '');
     } finally {
@@ -238,6 +265,16 @@ class StoreProvider extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
 
+    _localVisitedStoreIds.add(storeId);
+    final idx = _stores.indexWhere((s) => s.id == storeId);
+    if (idx != -1) {
+      _stores[idx] = _stores[idx].copyWith(
+        isCheckedInToday: true,
+        canPos: true,
+        visitedLabel: 'Toko telah dikunjungi hari ini',
+      );
+    }
+
     try {
       final res = await _apiService.recordVisit(
         storeId: storeId,
@@ -249,8 +286,8 @@ class StoreProvider extends ChangeNotifier {
       );
       final visit = StoreVisit.fromJson(res);
       await LocalStorageService().markStoreVisitedToday(storeId);
-      // Refresh stores so the visit label updates immediately
-      await loadStores();
+      // Refresh stores with forceRefresh: true so fresh data is loaded
+      await loadStores(forceRefresh: true);
       return visit;
     } catch (e) {
       // Offline fallback: queue visit locally & mark visited
