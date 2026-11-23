@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../config/google_maps_config.dart';
@@ -27,6 +28,8 @@ class _MapLocationPickerScreenState extends State<MapLocationPickerScreen> {
   final GoogleMapsService _mapsService = GoogleMapsService();
   final Completer<GoogleMapController> _controllerCompleter = Completer();
   final TextEditingController _searchController = TextEditingController();
+  // Stable key — prevents RenderPointerListener assertion on setState rebuilds
+  final _mapKey = GlobalKey();
 
   late LatLng _currentLocation;
   String _currentAddress = 'Mengambil alamat...';
@@ -39,6 +42,7 @@ class _MapLocationPickerScreenState extends State<MapLocationPickerScreen> {
   Timer? _mapIdleTimer;
   Timer? _searchDebounce;
   MapType _currentMapType = MapType.normal;
+  bool _isLocatingGps = false;
 
   @override
   void initState() {
@@ -50,8 +54,69 @@ class _MapLocationPickerScreenState extends State<MapLocationPickerScreen> {
 
     if (widget.initialAddress != null && widget.initialAddress!.isNotEmpty) {
       _currentAddress = widget.initialAddress!;
+    } else if (widget.initialLat == null && widget.initialLng == null) {
+      // Tidak ada koordinat awal → langsung jump ke GPS
+      _goToMyLocation(initialLoad: true);
     } else {
       _fetchAddressForLocation(_currentLocation);
+    }
+  }
+
+  /// Ambil posisi GPS → animasi kamera → reverse geocode
+  Future<void> _goToMyLocation({bool initialLoad = false}) async {
+    if (!mounted) return;
+    setState(() => _isLocatingGps = true);
+    try {
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.deniedForever ||
+          permission == LocationPermission.denied) {
+        if (mounted && !initialLoad) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Izin lokasi ditolak. Aktifkan di pengaturan.'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        }
+        if (initialLoad) _fetchAddressForLocation(_currentLocation);
+        return;
+      }
+
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+      if (!mounted) return;
+      final gpsLatLng = LatLng(pos.latitude, pos.longitude);
+      setState(() => _currentLocation = gpsLatLng);
+
+      if (_controllerCompleter.isCompleted) {
+        final controller = await _controllerCompleter.future;
+        _skipNextGeocodeOnCameraIdle = true;
+        controller.animateCamera(
+          CameraUpdate.newCameraPosition(
+            CameraPosition(target: gpsLatLng, zoom: 17),
+          ),
+        );
+      }
+      await _fetchAddressForLocation(gpsLatLng);
+    } catch (_) {
+      if (mounted && !initialLoad) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal mendapatkan lokasi GPS.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      if (initialLoad) _fetchAddressForLocation(_currentLocation);
+    } finally {
+      if (mounted) setState(() => _isLocatingGps = false);
     }
   }
 
@@ -204,23 +269,26 @@ class _MapLocationPickerScreenState extends State<MapLocationPickerScreen> {
       body: Stack(
         children: [
           // Google Map View
-          GoogleMap(
-            initialCameraPosition: CameraPosition(
-              target: _currentLocation,
-              zoom: GoogleMapsConfig.defaultZoom,
+          RepaintBoundary(
+            key: _mapKey,
+            child: GoogleMap(
+              initialCameraPosition: CameraPosition(
+                target: _currentLocation,
+                zoom: GoogleMapsConfig.defaultZoom,
+              ),
+              mapType: _currentMapType,
+              myLocationEnabled: true,
+              myLocationButtonEnabled: false,
+              zoomControlsEnabled: false,
+              onMapCreated: (controller) {
+                if (!_controllerCompleter.isCompleted) {
+                  _controllerCompleter.complete(controller);
+                }
+              },
+              onCameraMove: _onCameraMove,
+              onCameraIdle: _onCameraIdle,
+              onTap: _onMapTapped,
             ),
-            mapType: _currentMapType,
-            myLocationEnabled: true,
-            myLocationButtonEnabled: false,
-            zoomControlsEnabled: false,
-            onMapCreated: (controller) {
-              if (!_controllerCompleter.isCompleted) {
-                _controllerCompleter.complete(controller);
-              }
-            },
-            onCameraMove: _onCameraMove,
-            onCameraIdle: _onCameraIdle,
-            onTap: _onMapTapped,
           ),
 
           // Center Pin Marker
@@ -257,6 +325,43 @@ class _MapLocationPickerScreenState extends State<MapLocationPickerScreen> {
                   const SizedBox(height: 4),
                   Icon(Icons.location_on, size: 48, color: Colors.red.shade700),
                 ],
+              ),
+            ),
+          ),
+
+          // Tombol GPS — pojok kanan tengah-bawah
+          Positioned(
+            right: 14,
+            bottom: 160,
+            child: GestureDetector(
+              onTap: _isLocatingGps ? null : () => _goToMyLocation(),
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.25),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: _isLocatingGps
+                    ? const Padding(
+                        padding: EdgeInsets.all(10),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.brown,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.my_location,
+                        size: 22,
+                        color: Colors.brown,
+                      ),
               ),
             ),
           ),

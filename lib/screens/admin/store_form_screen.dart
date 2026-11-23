@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -23,6 +24,8 @@ class StoreFormScreen extends StatefulWidget {
 
 class _StoreFormScreenState extends State<StoreFormScreen> {
   final _formKey = GlobalKey<FormState>();
+  // Stable key — prevents RenderObject detach error on setState rebuilds
+  final _mapKey = GlobalKey();
   final _nameController = TextEditingController();
   final _ownerController = TextEditingController();
   final _phoneController = TextEditingController();
@@ -45,6 +48,8 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
   String? _searchError;
   Timer? _mapIdleTimer;
   Timer? _searchDebounce;
+
+  bool _isLocatingGps = false;
 
   List<Map<String, dynamic>> _salesUsers = [];
   bool _isLoadingSales = false;
@@ -78,7 +83,67 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
         GoogleMapsConfig.defaultLat,
         GoogleMapsConfig.defaultLng,
       );
-      _fetchAddressForLocation(_selectedLocation);
+      // Langsung jump ke posisi GPS user saat tambah toko baru
+      _goToMyLocation(initialLoad: true);
+    }
+  }
+
+  /// Ambil posisi GPS → pindah kamera → reverse geocode alamat
+  Future<void> _goToMyLocation({bool initialLoad = false}) async {
+    if (!mounted) return;
+    setState(() => _isLocatingGps = true);
+    try {
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.deniedForever ||
+          permission == LocationPermission.denied) {
+        if (mounted && !initialLoad) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Izin lokasi ditolak. Aktifkan di pengaturan.'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        }
+        if (initialLoad) _fetchAddressForLocation(_selectedLocation);
+        return;
+      }
+
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+      if (!mounted) return;
+      final gpsLatLng = LatLng(pos.latitude, pos.longitude);
+      setState(() => _selectedLocation = gpsLatLng);
+
+      // Kalau map sudah siap, animasikan kamera ke GPS
+      if (_mapCompleter.isCompleted) {
+        final controller = await _mapCompleter.future;
+        _skipNextGeocodeOnCameraIdle = true;
+        controller.animateCamera(
+          CameraUpdate.newCameraPosition(
+            CameraPosition(target: gpsLatLng, zoom: 17),
+          ),
+        );
+      }
+      await _fetchAddressForLocation(gpsLatLng);
+    } catch (_) {
+      if (mounted && !initialLoad) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal mendapatkan lokasi GPS.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      if (initialLoad) _fetchAddressForLocation(_selectedLocation);
+    } finally {
+      if (mounted) setState(() => _isLocatingGps = false);
     }
   }
 
@@ -380,17 +445,21 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
         child: Column(
           children: [
             // EMBEDDED GOOGLE MAP SECTION (Right inside the screen)
-            SizedBox(
-              height: 250,
-              child: Stack(
-                children: [
-                  GoogleMap(
-                    initialCameraPosition: CameraPosition(
-                      target: _selectedLocation,
-                      zoom: 15,
-                    ),
-                    myLocationEnabled: true,
-                    myLocationButtonEnabled: false,
+            // Stable RepaintBoundary key prevents RenderPointerListener assertion
+            // when setState is called while GoogleMap's gesture layer is attached
+            RepaintBoundary(
+              key: _mapKey,
+              child: SizedBox(
+                height: 250,
+                child: Stack(
+                  children: [
+                    GoogleMap(
+                      initialCameraPosition: CameraPosition(
+                        target: _selectedLocation,
+                        zoom: 15,
+                      ),
+                      myLocationEnabled: true,
+                      myLocationButtonEnabled: false,
                     zoomControlsEnabled: false,
                     onMapCreated: (ctrl) {
                       if (!_mapCompleter.isCompleted) {
@@ -414,7 +483,7 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
                     ),
                   ),
 
-                  // Map instruction badge
+                   // Map instruction badge
                   Positioned(
                     bottom: 8,
                     left: 12,
@@ -441,6 +510,43 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                  ),
+
+                  // Tombol GPS — kanan bawah peta
+                  Positioned(
+                    bottom: 8,
+                    right: 12,
+                    child: GestureDetector(
+                      onTap: _isLocatingGps ? null : () => _goToMyLocation(),
+                      child: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.25),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: _isLocatingGps
+                            ? const Padding(
+                                padding: EdgeInsets.all(10),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.brown,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.my_location,
+                                size: 20,
+                                color: Colors.brown,
+                              ),
                       ),
                     ),
                   ),
@@ -571,6 +677,7 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
                 ],
               ),
             ),
+            ), // RepaintBoundary
 
             // FORM FIELDS SECTION
             Expanded(
