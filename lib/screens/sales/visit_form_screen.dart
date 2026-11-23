@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:antd_flutter_mobile/index.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import '../../config/antd_app_theme.dart';
 import '../../models/store.dart';
 import '../../providers/store_provider.dart';
 
@@ -17,7 +19,7 @@ class VisitFormScreen extends StatefulWidget {
 }
 
 class _VisitFormScreenState extends State<VisitFormScreen> {
-  final _notesController = TextEditingController();
+  final _notesController = AntdInputController();
   final _picker = ImagePicker();
 
   File? _imageFile;
@@ -70,8 +72,10 @@ class _VisitFormScreenState extends State<VisitFormScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal mengambil gambar: $e')),
+        AntdToast.show(
+          'Gagal mengambil gambar: $e',
+          position: AntdToastPosition.bottom,
+          toast: const AntdToast(type: AntdToastType.fail),
         );
       }
     }
@@ -92,19 +96,17 @@ class _VisitFormScreenState extends State<VisitFormScreen> {
     setState(() => _isSubmitting = false);
 
     if (visit != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Kunjungan ke ${widget.store.name} berhasil dicatat!'),
-          backgroundColor: Colors.green,
-        ),
+      AntdToast.show(
+        'Kunjungan ke ${widget.store.name} berhasil dicatat!',
+        position: AntdToastPosition.bottom,
+        toast: const AntdToast(type: AntdToastType.success),
       );
       Navigator.pop(context);
     } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(storeProvider.errorMessage ?? 'Gagal menyimpan kunjungan.'),
-          backgroundColor: Colors.redAccent,
-        ),
+      AntdToast.show(
+        storeProvider.errorMessage ?? 'Gagal menyimpan kunjungan.',
+        position: AntdToastPosition.bottom,
+        toast: const AntdToast(type: AntdToastType.fail),
       );
     }
   }
@@ -124,9 +126,13 @@ class _VisitFormScreenState extends State<VisitFormScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          CircleAvatar(
-            radius: 26,
-            backgroundColor: Colors.white.withValues(alpha: 0.15),
+          AntdBox(
+            style: AntdBoxStyle(
+              color: Colors.white.withValues(alpha: 0.15),
+              radius: 26.radius.all,
+              size: 52,
+              alignment: Alignment.center,
+            ),
             child: const Icon(Icons.storefront_rounded, size: 30, color: Colors.amber),
           ),
           const SizedBox(height: 10),
@@ -156,14 +162,31 @@ class _VisitFormScreenState extends State<VisitFormScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final token = AntdTheme.ofToken(context);
+
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Check-In: ${widget.store.name}'),
-        backgroundColor: Colors.brown.shade800,
-        foregroundColor: Colors.white,
-      ),
+      backgroundColor: token.colorBgLayout,
       body: Column(
         children: [
+          AntdNavBar(
+            safeArea: AntdPosition.top,
+            backIcon: Navigator.of(context).canPop()
+                ? const AntdIcon(icon: AntdIcons.left)
+                : null,
+            onBack: () => Navigator.of(context).maybePop(),
+            title: Text('Check-In: ${widget.store.name}'),
+            style: const AntdNavBarStyle(
+              bodyStyle: AntdBoxStyle(color: BaccoColors.primary),
+              titleStyle: AntdBoxStyle(
+                textStyle: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              backIconStyle: AntdIconStyle(color: Colors.white),
+            ),
+          ),
           // ── FOTO REFERENSI TOKO (Gantikan Google Map) ────────────────────
           if (widget.store.photoUrl != null)
             SizedBox(
@@ -182,7 +205,7 @@ class _VisitFormScreenState extends State<VisitFormScreen> {
                       return Container(
                         color: Colors.brown.shade50,
                         child: const Center(
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: AntdLoading(),
                         ),
                       );
                     },
@@ -292,25 +315,36 @@ class _VisitFormScreenState extends State<VisitFormScreen> {
                 children: [
                   // Store Info Card (Owner & Phone)
                   if (widget.store.ownerName != null || widget.store.phone != null)
-                    Card(
-                      elevation: 1,
-                      margin: const EdgeInsets.only(bottom: 16),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      child: Padding(
+                    AntdBox(
+                      style: AntdBoxStyle(
+                        color: token.colorBgContainer,
+                        radius: 12.radius.all,
+                        margin: const EdgeInsets.only(bottom: 16),
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.person_outline, size: 18, color: Colors.brown),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Pemilik: ${widget.store.ownerName ?? "-"}'
-                                '${widget.store.phone != null ? " • Telp: ${widget.store.phone}" : ""}',
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                              ),
+                        border: Border.all(color: Colors.grey.shade200),
+                        shadows: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.05),
+                            blurRadius: 4,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          const AntdIcon(
+                            icon: AntdIcons.user,
+                            style: AntdIconStyle(size: 18, color: Colors.brown),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Pemilik: ${widget.store.ownerName ?? "-"}'
+                              '${widget.store.phone != null ? " • Telp: ${widget.store.phone}" : ""}',
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
 
@@ -338,11 +372,17 @@ class _VisitFormScreenState extends State<VisitFormScreen> {
                               Positioned(
                                 top: 8,
                                 right: 8,
-                                child: CircleAvatar(
-                                  backgroundColor: Colors.black54,
-                                  child: IconButton(
-                                    icon: const Icon(Icons.close, color: Colors.white),
-                                    onPressed: () => setState(() => _imageFile = null),
+                                child: AntdBox(
+                                  style: AntdBoxStyle(
+                                    color: Colors.black54,
+                                    radius: 20.radius.all,
+                                    size: 36,
+                                    alignment: Alignment.center,
+                                  ),
+                                  child: AntdIcon(
+                                    icon: AntdIcons.close,
+                                    style: const AntdIconStyle(color: Colors.white),
+                                    onTap: () => setState(() => _imageFile = null),
                                   ),
                                 ),
                               ),
@@ -352,23 +392,20 @@ class _VisitFormScreenState extends State<VisitFormScreen> {
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.camera_alt_outlined, size: 40, color: Colors.grey.shade500),
+                                const AntdIcon(
+                                  icon: AntdIcons.camera,
+                                  style: AntdIconStyle(size: 40, color: Colors.black38),
+                                ),
                                 const SizedBox(height: 6),
                                 const Text(
                                   'Ambil foto toko / display produk langsung',
                                   style: TextStyle(color: Colors.black54, fontSize: 13),
                                 ),
                                 const SizedBox(height: 10),
-                                ElevatedButton.icon(
-                                  icon: const Icon(Icons.camera_alt),
-                                  label: const Text('Buka Kamera Langsung'),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: Colors.brown.shade800,
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                  ),
-                                  onPressed: () => _pickImage(ImageSource.camera),
+                                AntdButton(
+                                  icon: const AntdIcon(icon: AntdIcons.camera),
+                                  onTap: () => _pickImage(ImageSource.camera),
+                                  child: const Text('Buka Kamera Langsung'),
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
@@ -387,35 +424,31 @@ class _VisitFormScreenState extends State<VisitFormScreen> {
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
-                  TextField(
+                  AntdTextArea(
                     controller: _notesController,
                     maxLines: 3,
-                    decoration: InputDecoration(
-                      hintText: 'Contoh: Stok tembakau menipis, pemilik minta katalog promo...',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    showCount: false,
+                    placeholder: const Text('Contoh: Stok tembakau menipis, pemilik minta katalog promo...'),
+                    style: AntdInputStyle(
+                      bodyStyle: AntdBoxStyle(
+                        color: token.colorBgContainer,
+                        radius: 12.radius.all,
+                        border: Border.all(color: Colors.grey.shade300),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 24),
 
                   // Submit Button
-                  ElevatedButton(
-                    onPressed: _isSubmitting ? null : _submitVisit,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.brown.shade800,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  AntdButton(
+                    block: true,
+                    loading: _isSubmitting,
+                    onTap: _isSubmitting ? null : _submitVisit,
+                    child: const Text(
+                      'SIMPAN KUNJUNGAN',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                     ),
-                    child: _isSubmitting
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                          )
-                        : const Text(
-                            'SIMPAN KUNJUNGAN',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                          ),
                   ),
                   const SizedBox(height: 16),
                 ],

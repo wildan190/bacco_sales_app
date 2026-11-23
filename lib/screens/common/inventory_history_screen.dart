@@ -1,6 +1,8 @@
+import 'package:antd_flutter_mobile/index.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../config/antd_app_theme.dart';
 import '../../services/api_service.dart';
 
 class InventoryHistoryScreen extends StatefulWidget {
@@ -186,12 +188,42 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
     }
   }
 
+  Future<void> _showSalesPicker() async {
+    final actions = <AntdSheetAction>[
+      AntdSheetAction(
+        title: const Text('Semua Sales Rep'),
+        onTap: (_) {
+          setState(() => _selectedSalesId = null);
+          _loadHistory();
+        },
+      ),
+      ..._salesList.map(
+        (s) => AntdSheetAction(
+          title: Text(s['name'] as String),
+          onTap: (_) {
+            setState(() => _selectedSalesId = s['id'] as int);
+            _loadHistory();
+          },
+        ),
+      ),
+    ];
+    await AntdActionSheet.show(actions, cancelText: const Text('Batal'));
+  }
+
   void _clearFilter() {
     setState(() {
       _selectedDateRange = null;
       _selectedSalesId = null;
     });
     _loadHistory();
+  }
+
+  String _salesName(int? id) {
+    if (id == null) return 'Semua Sales Rep';
+    for (final s in _salesList) {
+      if (s['id'] == id) return s['name'] as String;
+    }
+    return 'Semua Sales Rep';
   }
 
   String _formatDate(String dateStr) {
@@ -205,146 +237,172 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final token = AntdTheme.ofToken(context);
     return Scaffold(
-      backgroundColor: Colors.grey.shade50,
-      appBar: AppBar(
-        title: Text(
-          widget.isAdmin
-              ? 'Riwayat Stok Kanvas (Admin)'
-              : 'Riwayat Barang Bawaan',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-        ),
-        backgroundColor: Colors.brown.shade800,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Refresh',
-            onPressed: _loadHistory,
-          ),
-        ],
-      ),
+      backgroundColor: token.colorBgLayout,
       body: Column(
         children: [
+          AntdNavBar(
+            safeArea: AntdPosition.top,
+            onBack: () => Navigator.of(context).maybePop(),
+            backIcon: const AntdIcon(icon: AntdIcons.left),
+            title: Text(
+              widget.isAdmin
+                  ? 'Riwayat Stok Kanvas (Admin)'
+                  : 'Riwayat Barang Bawaan',
+            ),
+            style: const AntdNavBarStyle(
+              bodyStyle: AntdBoxStyle(color: BaccoColors.primary),
+              titleStyle: AntdBoxStyle(
+                textStyle: TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              backIconStyle: AntdIconStyle(color: Colors.white),
+            ),
+            right: AntdIcon(
+              icon: AntdIcons.loop,
+              onTap: _loadHistory,
+              style: const AntdIconStyle(color: Colors.white),
+            ),
+          ),
+
           // ── Filter Bar ─────────────────────────────────────────────
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            color: Colors.white,
+          AntdBox(
+            style: AntdBoxStyle(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              color: token.colorBgContainer,
+            ),
             child: Column(
               children: [
                 Row(
                   children: [
                     // Date Range Picker Button
                     Expanded(
-                      child: InkWell(
+                      child: AntdBox(
                         onTap: _pickDateRange,
-                        borderRadius: BorderRadius.circular(10),
-                        child: Container(
+                        style: AntdBoxStyle(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 8,
                           ),
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              color: _selectedDateRange != null
-                                  ? Colors.brown.shade700
-                                  : Colors.grey.shade300,
-                            ),
-                            borderRadius: BorderRadius.circular(10),
+                          radius: BorderRadius.circular(10),
+                          color: _selectedDateRange != null
+                              ? Colors.brown.shade50
+                              : Colors.grey.shade50,
+                          border: Border.all(
                             color: _selectedDateRange != null
-                                ? Colors.brown.shade50
-                                : Colors.grey.shade50,
+                                ? Colors.brown.shade700
+                                : Colors.grey.shade300,
                           ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.calendar_month_rounded,
+                        ),
+                        child: Row(
+                          children: [
+                            AntdIcon(
+                              icon: AntdIcons.calendar,
+                              style: AntdIconStyle(
                                 size: 16,
                                 color: _selectedDateRange != null
                                     ? Colors.brown.shade800
                                     : Colors.grey.shade700,
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _selectedDateRange != null
-                                      ? '${DateFormat('d MMM', 'id_ID').format(_selectedDateRange!.start)} - ${DateFormat('d MMM yyyy', 'id_ID').format(_selectedDateRange!.end)}'
-                                      : 'Semua Tanggal (Filter Rentang)',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: _selectedDateRange != null
-                                        ? FontWeight.bold
-                                        : FontWeight.normal,
-                                    color: _selectedDateRange != null
-                                        ? Colors.brown.shade900
-                                        : Colors.grey.shade700,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _selectedDateRange != null
+                                    ? '${DateFormat('d MMM', 'id_ID').format(_selectedDateRange!.start)} - ${DateFormat('d MMM yyyy', 'id_ID').format(_selectedDateRange!.end)}'
+                                    : 'Semua Tanggal (Filter Rentang)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: _selectedDateRange != null
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                  color: _selectedDateRange != null
+                                      ? Colors.brown.shade900
+                                      : Colors.grey.shade700,
                                 ),
+                                overflow: TextOverflow.ellipsis,
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
                     if (_selectedDateRange != null || _selectedSalesId != null) ...[
                       const SizedBox(width: 8),
-                      IconButton(
-                        icon: const Icon(Icons.clear_rounded, size: 20),
-                        tooltip: 'Reset Filter',
-                        onPressed: _clearFilter,
-                        visualDensity: VisualDensity.compact,
+                      AntdIcon(
+                        icon: AntdIcons.closeCircle,
+                        style: const AntdIconStyle(
+                          size: 20,
+                          color: Colors.grey,
+                        ),
+                        onTap: _clearFilter,
                       ),
                     ],
                   ],
                 ),
-                // Admin: Sales Selector Dropdown
+                // Admin: Sales Selector
                 if (widget.isAdmin && _salesList.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  DropdownButtonFormField<int?>(
-                    value: _selectedSalesId,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
+                  AntdBox(
+                    onTap: _showSalesPicker,
+                    style: AntdBoxStyle(
+                      padding: const EdgeInsets.symmetric(
                         horizontal: 12,
                         vertical: 8,
                       ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      labelText: 'Pilih Sales',
-                      prefixIcon: const Icon(Icons.person_rounded, size: 18),
+                      radius: BorderRadius.circular(10),
+                      color: Colors.grey.shade50,
+                      border: Border.all(color: Colors.grey.shade300),
                     ),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        value: null,
-                        child: Text('Semua Sales Rep'),
-                      ),
-                      ..._salesList.map((s) {
-                        return DropdownMenuItem<int?>(
-                          value: s['id'] as int,
-                          child: Text(s['name'] as String),
-                        );
-                      }),
-                    ],
-                    onChanged: (val) {
-                      setState(() {
-                        _selectedSalesId = val;
-                      });
-                      _loadHistory();
-                    },
+                    child: Row(
+                      children: [
+                        const AntdIcon(
+                          icon: AntdIcons.user,
+                          style: AntdIconStyle(
+                            size: 18,
+                            color: BaccoColors.primary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Pilih Sales',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.black54,
+                                ),
+                              ),
+                              Text(
+                                _salesName(_selectedSalesId),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const AntdIcon(icon: AntdIcons.down),
+                      ],
+                    ),
                   ),
                 ],
               ],
             ),
           ),
-          const Divider(height: 1),
+          const AntdDivider(),
 
           // ── Inventories List ───────────────────────────────────────
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
+                ? const Center(child: AntdLoading(circular: true))
                 : _errorMessage != null
                 ? _buildErrorView()
                 : _inventories.isEmpty
@@ -358,13 +416,14 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
                       separatorBuilder: (_, _) => const SizedBox(height: 12),
                       itemBuilder: (context, index) {
                         if (index == _inventories.length) {
-                          return Container(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            alignment: Alignment.center,
-                            child: const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.brown),
+                          return const Center(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(vertical: 16),
+                              child: AntdLoading(
+                                circular: true,
+                                size: 22,
+                                color: AntdColor.primary,
+                              ),
                             ),
                           );
                         }
@@ -380,6 +439,7 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
   }
 
   Widget _buildInventoryCard(Map<String, dynamic> inv) {
+    final token = AntdTheme.ofToken(context);
     final dateStr = inv['date'] as String? ?? '-';
     final notes = inv['notes'] as String?;
     final totalCarried = inv['total_carried'] as int? ?? 0;
@@ -390,9 +450,18 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
     final userName = inv['user_name'] as String?;
     final userPhone = inv['user_phone'] as String?;
 
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    return AntdBox(
+      style: AntdBoxStyle(
+        color: token.colorBgContainer,
+        radius: BorderRadius.circular(14),
+        shadows: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
@@ -494,7 +563,7 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
             ],
           ),
           children: [
-            const Divider(height: 1),
+            const AntdDivider(),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
               child: Column(
@@ -590,19 +659,21 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
 
   Widget _buildEmptyView() {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.inventory_2_outlined, size: 64, color: Colors.grey.shade400),
-            const SizedBox(height: 12),
-            const Text(
+      child: AntdEmpty(
+        image: Icon(
+          Icons.inventory_2_outlined,
+          size: 64,
+          color: Colors.grey.shade400,
+        ),
+        description: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: const [
+            Text(
               'Belum Ada Riwayat Stok Bawaan',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 6),
-            const Text(
+            SizedBox(height: 6),
+            Text(
               'Riwayat stok bawaan harian sales akan tercatat otomatis setiap kali sales menginput stok bawaan kanvas.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: Colors.black54),
@@ -618,11 +689,14 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.error_outline_rounded, color: Colors.red.shade400, size: 48),
+          AntdIcon(
+            icon: AntdIcons.exclamationCircle,
+            style: AntdIconStyle(size: 48, color: Colors.red.shade400),
+          ),
           const SizedBox(height: 12),
           Text(_errorMessage!, textAlign: TextAlign.center, style: TextStyle(color: Colors.red.shade700)),
           const SizedBox(height: 12),
-          ElevatedButton(onPressed: _loadHistory, child: const Text('Coba Lagi')),
+          AntdButton(onTap: _loadHistory, child: const Text('Coba Lagi')),
         ],
       ),
     );

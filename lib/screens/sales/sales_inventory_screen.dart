@@ -1,5 +1,7 @@
+import 'package:antd_flutter_mobile/index.dart';
 import 'package:flutter/material.dart';
 
+import '../../config/antd_app_theme.dart';
 import '../../models/product.dart';
 import '../../services/api_service.dart';
 import '../common/inventory_history_screen.dart';
@@ -16,7 +18,7 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
 
   DateTime _date = DateTime.now();
   List<Product> _products = [];
-  final Map<int, TextEditingController> _qtyControllers = {};
+  final Map<int, AntdInputController> _qtyControllers = {};
   final Map<int, ValueNotifier<int>> _quantityValues = {};
   final ValueNotifier<int> _totalCarried = ValueNotifier(0);
   final ValueNotifier<int> _overLimitCount = ValueNotifier(0);
@@ -24,7 +26,7 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
   bool _isLoading = true;
   bool _isSaving = false;
   String? _errorMessage;
-  final _notesController = TextEditingController();
+  final _notesController = AntdInputController();
 
   @override
   void initState() {
@@ -61,7 +63,7 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
       _quantityValues.clear();
 
       for (final p in products) {
-        _qtyControllers[p.id] = TextEditingController(text: '0');
+        _qtyControllers[p.id] = AntdInputController()..text = '0';
       }
 
       // Pre-fill from existing
@@ -115,13 +117,10 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
           _isLoading = false;
         });
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Stok tersimpan, tetapi gagal memuat ulang: $message',
-            ),
-            backgroundColor: Colors.orange.shade800,
-          ),
+        AntdToast.show(
+          'Stok tersimpan, tetapi gagal memuat ulang: $message',
+          position: AntdToastPosition.bottom,
+          toast: const AntdToast(type: AntdToastType.fail),
         );
       }
     }
@@ -158,12 +157,10 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
       final names = overLimit
           .map((p) => '• ${p.name} (maks ${p.stock})')
           .join('\n');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Jumlah melebihi stok tersedia:\n$names'),
-          backgroundColor: Colors.red.shade700,
-          duration: const Duration(seconds: 4),
-        ),
+      AntdToast.show(
+        'Jumlah melebihi stok tersedia:\n$names',
+        position: AntdToastPosition.bottom,
+        toast: const AntdToast(type: AntdToastType.fail),
       );
       return;
     }
@@ -181,11 +178,10 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
         .toList();
 
     if (items.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Masukkan minimal 1 produk yang dibawa'),
-          backgroundColor: Colors.orange,
-        ),
+      AntdToast.show(
+        'Masukkan minimal 1 produk yang dibawa',
+        position: AntdToastPosition.bottom,
+        toast: const AntdToast(type: AntdToastType.fail),
       );
       return;
     }
@@ -201,20 +197,18 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
       await _apiService.saveSalesInventory(payload);
       if (!mounted) return;
       setState(() => _isSaving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('✅ Stok bawaan berhasil disimpan!'),
-          backgroundColor: Colors.green,
-        ),
+      AntdToast.show(
+        'Stok bawaan berhasil disimpan!',
+        position: AntdToastPosition.bottom,
+        toast: const AntdToast(type: AntdToastType.success),
       );
       await _loadAll(showLoading: false);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString().replaceAll('Exception: ', '')),
-          backgroundColor: Colors.red,
-        ),
+      AntdToast.show(
+        e.toString().replaceAll('Exception: ', ''),
+        position: AntdToastPosition.bottom,
+        toast: const AntdToast(type: AntdToastType.fail),
       );
     } finally {
       if (mounted && _isSaving) {
@@ -245,6 +239,15 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
     return '${_date.day} ${months[_date.month]} ${_date.year}';
   }
 
+  void _openHistory() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const InventoryHistoryScreen(isAdmin: false),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     for (final c in _qtyControllers.values) {
@@ -261,159 +264,75 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.grey.shade50,
-      appBar: AppBar(
-        title: const Text(
-          'Stok Bawaan Kanvas',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: Colors.brown.shade800,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.history_rounded),
-            tooltip: 'Riwayat Stok Bawaan',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const InventoryHistoryScreen(isAdmin: false),
-                ),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: _loadAll,
-            tooltip: 'Refresh',
-          ),
-        ],
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _errorMessage != null
-          ? _buildError()
-          : Column(
-              children: [
-                // ── Header ─────────────────────────────────────────────
-                Container(
-                  color: Colors.brown.shade800,
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      InkWell(
-                        onTap: _pickDate,
-                        borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withAlpha(25),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.white24),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.calendar_month_rounded,
-                                color: Colors.amber,
-                                size: 16,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Tanggal: $_dateLabel',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              const Icon(
-                                Icons.edit_calendar_rounded,
-                                color: Colors.white70,
-                                size: 14,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          _headerStat('Total Produk', '${_products.length}'),
-                          const SizedBox(width: 12),
-                          ValueListenableBuilder<int>(
-                            valueListenable: _totalCarried,
-                            builder: (context, totalCarried, child) =>
-                                _headerStat('Dibawa', '$totalCarried Slop'),
-                          ),
-                          if (_existingInventory != null) ...[
-                            const SizedBox(width: 12),
-                            _headerStat(
-                              'Terjual',
-                              '${_existingInventory!['total_sold'] ?? 0} Slop',
-                            ),
-                          ],
-                          const Spacer(),
-                          if (_existingInventory != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.green.withAlpha(60),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: Colors.green.shade300,
-                                ),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.check_circle_rounded,
-                                    color: Colors.white,
-                                    size: 13,
-                                  ),
-                                  SizedBox(width: 4),
-                                  Text(
-                                    'Sudah diisi',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+    final token = AntdTheme.ofToken(context);
 
-                // ── Form List ──────────────────────────────────────────
-                Expanded(
-                  child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
-                    itemCount: _products.length + 2, // +2: info banner + notes
-                    itemBuilder: (_, i) {
-                      if (i == 0) return _buildInfoBanner();
-                      if (i == _products.length + 1) return _buildNotesField();
-                      return _buildProductRow(_products[i - 1]);
-                    },
-                  ),
+    return Scaffold(
+      backgroundColor: token.colorBgLayout,
+      body: Column(
+        children: [
+          AntdNavBar(
+            safeArea: AntdPosition.top,
+            backIcon: Navigator.of(context).canPop()
+                ? const AntdIcon(icon: AntdIcons.left)
+                : null,
+            onBack: () => Navigator.of(context).maybePop(),
+            title: const Text('Stok Bawaan Kanvas'),
+            style: const AntdNavBarStyle(
+              bodyStyle: AntdBoxStyle(color: BaccoColors.primary),
+              titleStyle: AntdBoxStyle(
+                textStyle: TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              backIconStyle: AntdIconStyle(color: Colors.white),
+            ),
+            right: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AntdIcon(
+                  icon: AntdIcons.receipt,
+                  onTap: _openHistory,
+                  style: const AntdIconStyle(color: Colors.white, size: 20),
+                ),
+                const SizedBox(width: 16),
+                AntdIcon(
+                  icon: AntdIcons.loop,
+                  onTap: _loadAll,
+                  style: const AntdIconStyle(color: Colors.white, size: 20),
                 ),
               ],
             ),
+          ),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: AntdLoading(circular: true))
+                : _errorMessage != null
+                ? _buildError()
+                : Column(
+                    children: [
+                      _buildHeader(),
+                      // ── Form List ──────────────────────────────────
+                      Expanded(
+                        child: ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                          itemCount:
+                              _products.length + 2, // +2: info banner + notes
+                          itemBuilder: (_, i) {
+                            if (i == 0) return _buildInfoBanner();
+                            if (i == _products.length + 1) {
+                              return _buildNotesField();
+                            }
+                            return _buildProductRow(_products[i - 1]);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
 
       // ── Save Button ─────────────────────────────────────────────────────
       bottomNavigationBar: _isLoading || _errorMessage != null
@@ -426,7 +345,7 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
                 12 + MediaQuery.of(context).padding.bottom,
               ),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: token.colorBgContainer,
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withAlpha(15),
@@ -436,91 +355,27 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
                 ],
               ),
               child: _existingInventory != null
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 12,
-                            horizontal: 16,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.green.shade50,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.green.shade200),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.lock_rounded,
-                                color: Colors.green.shade800,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  'Stok Hari Ini Sudah Disimpan (Terkunci)',
-                                  style: TextStyle(
-                                    color: Colors.green.shade900,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Anda baru dapat mengisi stok bawaan kembali setelah berganti hari.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.grey.shade600,
-                          ),
-                        ),
-                      ],
-                    )
+                  ? _buildLockedBanner()
                   : SizedBox(
                       width: double.infinity,
                       child: ValueListenableBuilder<int>(
                         valueListenable: _overLimitCount,
                         builder: (context, overLimitCount, child) {
                           final hasOverLimit = overLimitCount > 0;
-                          return ElevatedButton.icon(
-                            onPressed: (_isSaving || hasOverLimit)
-                                ? null
-                                : _save,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: hasOverLimit
-                                  ? Colors.red.shade200
-                                  : Colors.brown.shade800,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            icon: _isSaving
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
+                          return AntdButton(
+                            block: true,
+                            loading: _isSaving,
+                            color: hasOverLimit
+                                ? AntdColor.danger
+                                : AntdColor.primary,
+                            icon: hasOverLimit
+                                ? const AntdIcon(
+                                    icon: AntdIcons.exclamationCircle,
                                   )
-                                : Icon(
-                                    hasOverLimit
-                                        ? Icons.warning_amber_rounded
-                                        : Icons.save_rounded,
-                                  ),
-                            label: Text(
-                              _isSaving
-                                  ? 'Menyimpan...'
-                                  : hasOverLimit
+                                : const AntdIcon(icon: AntdIcons.check),
+                            onTap: (_isSaving || hasOverLimit) ? null : _save,
+                            child: Text(
+                              hasOverLimit
                                   ? 'Ada stok yang melebihi batas!'
                                   : 'Simpan Stok Bawaan',
                               style: const TextStyle(
@@ -536,24 +391,158 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
     );
   }
 
+  Widget _buildHeader() {
+    return AntdBox(
+      style: const AntdBoxStyle(
+        color: BaccoColors.primary,
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AntdBox(
+            onTap: _pickDate,
+            style: AntdBoxStyle(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              color: Colors.white.withAlpha(25),
+              radius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.white24),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const AntdIcon(
+                  icon: AntdIcons.calendar,
+                  style: AntdIconStyle(color: Colors.amber, size: 16),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Tanggal: $_dateLabel',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Icon(
+                  Icons.edit_calendar_rounded,
+                  color: Colors.white70,
+                  size: 14,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _headerStat('Total Produk', '${_products.length}'),
+              const SizedBox(width: 12),
+              ValueListenableBuilder<int>(
+                valueListenable: _totalCarried,
+                builder: (context, totalCarried, child) =>
+                    _headerStat('Dibawa', '$totalCarried Slop'),
+              ),
+              if (_existingInventory != null) ...[
+                const SizedBox(width: 12),
+                _headerStat(
+                  'Terjual',
+                  '${_existingInventory!['total_sold'] ?? 0} Slop',
+                ),
+              ],
+              const Spacer(),
+              if (_existingInventory != null)
+                AntdBox(
+                  style: AntdBoxStyle(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    color: Colors.green.withAlpha(60),
+                    radius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.green.shade300),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AntdIcon(
+                        icon: AntdIcons.checkCircle,
+                        style: AntdIconStyle(color: Colors.white, size: 13),
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        'Sudah diisi',
+                        style: TextStyle(color: Colors.white, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLockedBanner() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AntdBox(
+          style: AntdBoxStyle(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+            color: Colors.green.shade50,
+            radius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.green.shade200),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const AntdIcon(
+                icon: AntdIcons.lock,
+                style: AntdIconStyle(color: Colors.green, size: 18),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'Stok Hari Ini Sudah Disimpan (Terkunci)',
+                  style: TextStyle(
+                    color: Colors.green.shade900,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Anda baru dapat mengisi stok bawaan kembali setelah berganti hari.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+        ),
+      ],
+    );
+  }
+
   Widget _buildInfoBanner() {
     final isLocked = _existingInventory != null;
     if (isLocked) {
-      return Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
+      return AntdBox(
+        style: AntdBoxStyle(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           color: Colors.blue.shade50,
-          borderRadius: BorderRadius.circular(10),
+          radius: BorderRadius.circular(10),
           border: Border.all(color: Colors.blue.shade200),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(
-              Icons.lock_outline_rounded,
-              size: 18,
-              color: Colors.blue.shade800,
+            const AntdIcon(
+              icon: AntdIcons.lock,
+              style: AntdIconStyle(size: 18, color: Colors.blue),
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -572,21 +561,20 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
       );
     }
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
+    return AntdBox(
+      style: AntdBoxStyle(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         color: Colors.amber.shade50,
-        borderRadius: BorderRadius.circular(10),
+        radius: BorderRadius.circular(10),
         border: Border.all(color: Colors.amber.shade200),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.info_outline_rounded,
-            size: 16,
-            color: Colors.amber.shade800,
+          const AntdIcon(
+            icon: AntdIcons.exclamationCircle,
+            style: AntdIconStyle(size: 16, color: Colors.amber),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -654,16 +642,16 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
           }
         }
 
-        return Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          decoration: BoxDecoration(
+        return AntdBox(
+          style: AntdBoxStyle(
+            margin: const EdgeInsets.only(bottom: 8),
             color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
+            radius: BorderRadius.circular(12),
             border: Border.all(
               color: isOverLimit ? Colors.red.shade300 : Colors.grey.shade200,
               width: isOverLimit ? 1.5 : 1,
             ),
-            boxShadow: [
+            shadows: [
               BoxShadow(
                 color: Colors.black.withAlpha(6),
                 blurRadius: 3,
@@ -679,21 +667,23 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
+                    AntdBox(
+                      style: AntdBoxStyle(
+                        size: 42,
+                        alignment: Alignment.center,
                         color: isOverLimit
                             ? Colors.red.shade50
                             : Colors.brown.shade50,
-                        borderRadius: BorderRadius.circular(10),
+                        radius: BorderRadius.circular(10),
                       ),
-                      child: Icon(
-                        Icons.inventory_2_rounded,
-                        color: isOverLimit
-                            ? Colors.red.shade600
-                            : Colors.brown.shade700,
-                        size: 22,
+                      child: AntdIcon(
+                        icon: AntdIcons.appstore,
+                        style: AntdIconStyle(
+                          size: 22,
+                          color: isOverLimit
+                              ? Colors.red.shade600
+                              : Colors.brown.shade700,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -721,14 +711,14 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
                                   color: Colors.grey.shade600,
                                 ),
                               ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 1,
-                                ),
-                                decoration: BoxDecoration(
+                              AntdBox(
+                                style: AntdBoxStyle(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1,
+                                  ),
                                   color: stockColor.withAlpha(20),
-                                  borderRadius: BorderRadius.circular(8),
+                                  radius: BorderRadius.circular(8),
                                   border: Border.all(
                                     color: stockColor.withAlpha(60),
                                   ),
@@ -757,26 +747,28 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
                               ),
                             ),
                           ],
-                          // ── Show sold / remaining info if already saved today ─────
+                          // ── Show sold / remaining info if already saved today ──
                           if (quantitySold != null) ...[
                             const SizedBox(height: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
+                            AntdBox(
+                              style: AntdBoxStyle(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
                                 color: Colors.blue.shade50,
-                                borderRadius: BorderRadius.circular(8),
+                                radius: BorderRadius.circular(8),
                                 border: Border.all(color: Colors.blue.shade100),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
-                                    Icons.sell_rounded,
-                                    size: 12,
-                                    color: Colors.blue.shade700,
+                                  const AntdIcon(
+                                    icon: AntdIcons.shopbag,
+                                    style: AntdIconStyle(
+                                      size: 12,
+                                      color: Colors.blue,
+                                    ),
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
@@ -788,10 +780,12 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
                                     ),
                                   ),
                                   const SizedBox(width: 10),
-                                  Icon(
-                                    Icons.inventory_outlined,
-                                    size: 12,
-                                    color: Colors.green.shade700,
+                                  const AntdIcon(
+                                    icon: AntdIcons.histogram,
+                                    style: AntdIconStyle(
+                                      size: 12,
+                                      color: Colors.green,
+                                    ),
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
@@ -837,45 +831,38 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
                         ),
                         const SizedBox(width: 6),
                         SizedBox(
-                          width: 52,
-                          child: TextField(
+                          width: 56,
+                          child: AntdInput(
                             controller: controller,
                             readOnly: _existingInventory != null,
+                            clearable: false,
                             textAlign: TextAlign.center,
                             keyboardType: TextInputType.number,
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                              color: isOverLimit
-                                  ? Colors.red.shade700
-                                  : _existingInventory != null
-                                  ? Colors.grey.shade800
-                                  : null,
-                            ),
-                            decoration: InputDecoration(
-                              filled: _existingInventory != null,
-                              fillColor: Colors.grey.shade100,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: BorderSide(
+                            style: AntdInputStyle(
+                              textStyle: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                                color: isOverLimit
+                                    ? Colors.red.shade700
+                                    : _existingInventory != null
+                                    ? Colors.grey.shade800
+                                    : null,
+                              ),
+                              bodyStyle: AntdBoxStyle(
+                                color: _existingInventory != null
+                                    ? Colors.grey.shade100
+                                    : Colors.white,
+                                radius: BorderRadius.circular(8),
+                                border: Border.all(
                                   color: isOverLimit
                                       ? Colors.red.shade400
                                       : Colors.grey.shade400,
                                 ),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: BorderSide(
-                                  color: isOverLimit
-                                      ? Colors.red.shade400
-                                      : Colors.grey.shade400,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 8,
                                 ),
                               ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                vertical: 6,
-                                horizontal: 4,
-                              ),
-                              isDense: true,
                             ),
                           ),
                         ),
@@ -896,7 +883,7 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
                     ),
                   ],
                 ),
-                // ── Sold & remaining info (shown after inventory is saved) ────────
+                // ── Sold & remaining info (shown after inventory is saved) ──
                 if (_existingInventory != null)
                   Builder(
                     builder: (context) {
@@ -920,22 +907,24 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
                       }
                       return Padding(
                         padding: const EdgeInsets.only(top: 8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
+                        child: AntdBox(
+                          style: AntdBoxStyle(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
                             color: Colors.blue.shade50,
-                            borderRadius: BorderRadius.circular(8),
+                            radius: BorderRadius.circular(8),
                             border: Border.all(color: Colors.blue.shade100),
                           ),
                           child: Row(
                             children: [
-                              Icon(
-                                Icons.sell_rounded,
-                                size: 13,
-                                color: Colors.blue.shade700,
+                              const AntdIcon(
+                                icon: AntdIcons.shopbag,
+                                style: AntdIconStyle(
+                                  size: 13,
+                                  color: Colors.blue,
+                                ),
                               ),
                               const SizedBox(width: 4),
                               Text(
@@ -947,10 +936,12 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
                                 ),
                               ),
                               const SizedBox(width: 12),
-                              Icon(
-                                Icons.inventory_outlined,
-                                size: 13,
-                                color: Colors.green.shade700,
+                              const AntdIcon(
+                                icon: AntdIcons.histogram,
+                                style: AntdIconStyle(
+                                  size: 13,
+                                  color: Colors.green,
+                                ),
                               ),
                               const SizedBox(width: 4),
                               Text(
@@ -983,19 +974,18 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
     bool enabled = true,
     MaterialColor color = Colors.brown,
   }) {
-    return InkWell(
+    return AntdBox(
       onTap: enabled ? onTap : null,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        width: 32,
-        height: 32,
-        decoration: BoxDecoration(
-          color: enabled ? color.shade50 : Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: enabled ? color.shade200 : Colors.grey.shade300,
-          ),
+      style: AntdBoxStyle(
+        size: 32,
+        alignment: Alignment.center,
+        color: enabled ? color.shade50 : Colors.grey.shade100,
+        radius: BorderRadius.circular(8),
+        border: Border.all(
+          color: enabled ? color.shade200 : Colors.grey.shade300,
         ),
+      ),
+      child: AntdIcon(
         child: Icon(
           icon,
           size: 18,
@@ -1006,14 +996,14 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
   }
 
   Widget _buildNotesField() {
-    return Container(
-      margin: const EdgeInsets.only(top: 8, bottom: 12),
-      decoration: BoxDecoration(
+    return AntdBox(
+      style: AntdBoxStyle(
+        margin: const EdgeInsets.only(top: 8, bottom: 12),
+        padding: const EdgeInsets.all(14),
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        radius: BorderRadius.circular(12),
         border: Border.all(color: Colors.grey.shade200),
       ),
-      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1026,18 +1016,23 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          TextField(
+          AntdTextArea(
             controller: _notesController,
             readOnly: _existingInventory != null,
             maxLines: 3,
-            decoration: InputDecoration(
-              filled: _existingInventory != null,
-              fillColor: Colors.grey.shade50,
-              hintText: 'Misal: stok ekspansi area baru, retur kemarin...',
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
+            showCount: false,
+            placeholder: const Text(
+              'Misal: stok ekspansi area baru, retur kemarin...',
+            ),
+            style: AntdInputStyle(
+              bodyStyle: AntdBoxStyle(
+                color: _existingInventory != null
+                    ? Colors.grey.shade50
+                    : Colors.white,
+                radius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.grey.shade300),
+                padding: const EdgeInsets.all(10),
               ),
-              contentPadding: const EdgeInsets.all(10),
             ),
           ),
         ],
@@ -1050,10 +1045,9 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(
-            Icons.error_outline_rounded,
-            color: Colors.red.shade400,
-            size: 60,
+          AntdIcon(
+            icon: AntdIcons.exclamationCircle,
+            style: AntdIconStyle(size: 60, color: Colors.red.shade400),
           ),
           const SizedBox(height: 12),
           Text(
@@ -1062,7 +1056,7 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
             style: TextStyle(color: Colors.red.shade600),
           ),
           const SizedBox(height: 16),
-          ElevatedButton(onPressed: _loadAll, child: const Text('Coba Lagi')),
+          AntdButton(onTap: _loadAll, child: const Text('Coba Lagi')),
         ],
       ),
     );

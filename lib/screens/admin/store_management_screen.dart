@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:antd_flutter_mobile/index.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../config/antd_app_theme.dart';
 import '../../models/store.dart';
 import '../../providers/store_provider.dart';
 import 'admin_visit_gallery_screen.dart';
@@ -16,7 +18,7 @@ class StoreManagementScreen extends StatefulWidget {
 }
 
 class _StoreManagementScreenState extends State<StoreManagementScreen> {
-  final _searchController = TextEditingController();
+  final _searchController = AntdInputController();
   Timer? _searchDebounce;
 
   @override
@@ -53,28 +55,15 @@ class _StoreManagementScreenState extends State<StoreManagementScreen> {
   }
 
   Future<void> _confirmDelete(Store store) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Toko'),
-        content: Text(
-          'Yakin ingin menghapus toko "${store.name}"? Tindakan ini tidak dapat dibatalkan.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red.shade700,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus'),
-          ),
-        ],
+    final confirmed = await AntdDialog.confirm<bool>(
+      Text(
+        'Yakin ingin menghapus toko "${store.name}"? Tindakan ini tidak dapat dibatalkan.',
       ),
+      title: const Text('Hapus Toko'),
+      confirm: const Text('Hapus'),
+      cancel: const Text('Batal'),
+      onConfirm: (close) => close(true),
+      onCancel: (close) => close(false),
     );
 
     if (confirmed != true || !mounted) return;
@@ -83,90 +72,135 @@ class _StoreManagementScreenState extends State<StoreManagementScreen> {
     final success = await storeProvider.deleteStore(store.id);
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          success
-              ? 'Toko "${store.name}" berhasil dihapus.'
-              : storeProvider.errorMessage ?? 'Gagal menghapus toko.',
-        ),
-        backgroundColor: success ? Colors.green : Colors.redAccent,
+    AntdToast.show(
+      success
+          ? 'Toko "${store.name}" berhasil dihapus.'
+          : storeProvider.errorMessage ?? 'Gagal menghapus toko.',
+      position: AntdToastPosition.bottom,
+      toast: AntdToast(
+        type: success ? AntdToastType.success : AntdToastType.fail,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final token = AntdTheme.ofToken(context);
     final storeProvider = Provider.of<StoreProvider>(context);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Kelola Lokasi Toko'),
-        backgroundColor: Colors.brown.shade900,
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.photo_library_rounded),
-            tooltip: 'Foto Kunjungan Sales',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const AdminVisitGalleryScreen(),
-                ),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.add_location_alt),
-            tooltip: 'Tambah Toko via Peta',
-            onPressed: () => _openStoreForm(),
-          ),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: () => storeProvider.loadStores(forceRefresh: true),
-          ),
-        ],
-      ),
+      backgroundColor: token.colorBgLayout,
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(12.0),
-            child: TextField(
-              controller: _searchController,
-              decoration: InputDecoration(
-                hintText: 'Cari toko, alamat, pemilik...',
-                prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+          AntdNavBar(
+            safeArea: AntdPosition.top,
+            backIcon: Navigator.of(context).canPop()
+                ? const AntdIcon(icon: AntdIcons.left)
+                : null,
+            onBack: () => Navigator.of(context).maybePop(),
+            title: const Text('Kelola Lokasi Toko'),
+            style: const AntdNavBarStyle(
+              bodyStyle: AntdBoxStyle(color: BaccoColors.primary),
+              titleStyle: AntdBoxStyle(
+                textStyle: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-              onChanged: _onSearchChanged,
+              backIconStyle: AntdIconStyle(color: Colors.white),
+              rightExpanded: false,
+            ),
+            right: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                AntdIcon(
+                  icon: AntdIcons.pictures,
+                  style: const AntdIconStyle(color: Colors.white),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const AdminVisitGalleryScreen(),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(width: 10),
+                AntdIcon(
+                  icon: AntdIcons.add,
+                  style: const AntdIconStyle(color: Colors.white),
+                  onTap: () => _openStoreForm(),
+                ),
+                const SizedBox(width: 10),
+                AntdIcon(
+                  icon: AntdIcons.loop,
+                  style: const AntdIconStyle(color: Colors.white),
+                  onTap: () => storeProvider.loadStores(forceRefresh: true),
+                ),
+              ],
             ),
           ),
           Expanded(
-            child: storeProvider.isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : RefreshIndicator(
-                    onRefresh: () =>
-                        storeProvider.loadStores(forceRefresh: true),
-                    child: storeProvider.stores.isEmpty
-                        ? const Center(child: Text('Belum ada data toko.'))
-                        : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                            itemCount: storeProvider.stores.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 8),
-                            itemBuilder: (context, index) {
-                              final store = storeProvider.stores[index];
-                              return _StoreListTile(
-                                store: store,
-                                onEdit: () => _openStoreForm(store: store),
-                                onDelete: () => _confirmDelete(store),
-                              );
-                            },
-                          ),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(12.0),
+                  child: AntdInput(
+                    controller: _searchController,
+                    placeholder: const Text('Cari toko, alamat, pemilik...'),
+                    prefix: const AntdIcon(icon: AntdIcons.search),
+                    onChange: (v) => _onSearchChanged(v ?? ''),
+                    style: AntdInputStyle(
+                      bodyStyle: AntdBoxStyle(
+                        color: token.colorBgContainer,
+                        radius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.grey.shade300),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                      ),
+                    ),
                   ),
+                ),
+                Expanded(
+                  child: storeProvider.isLoading
+                      ? const Center(child: AntdLoading())
+                      : RefreshIndicator(
+                          onRefresh: () =>
+                              storeProvider.loadStores(forceRefresh: true),
+                          child: storeProvider.stores.isEmpty
+                              ? const Center(
+                                  child: AntdEmpty(
+                                    description: Text('Belum ada data toko.'),
+                                  ),
+                                )
+                              : ListView.separated(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    4,
+                                    12,
+                                    12,
+                                  ),
+                                  itemCount: storeProvider.stores.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(height: 8),
+                                  itemBuilder: (context, index) {
+                                    final store = storeProvider.stores[index];
+                                    return _StoreListTile(
+                                      store: store,
+                                      onEdit: () =>
+                                          _openStoreForm(store: store),
+                                      onDelete: () => _confirmDelete(store),
+                                    );
+                                  },
+                                ),
+                        ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -187,6 +221,7 @@ class _StoreListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final token = AntdTheme.ofToken(context);
     final hasVisit = store.isVisited && store.visitedLabel != null;
     final subtitleLines = <String>[
       store.address,
@@ -195,103 +230,131 @@ class _StoreListTile extends StatelessWidget {
         'Pemilik: ${store.ownerName}${store.phone != null ? ' • ${store.phone}' : ''}',
     ];
 
-    return Card(
-      elevation: 1,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        leading: ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: store.photoUrl != null
-              ? Image.network(
-                  store.photoUrl!,
-                  width: 52,
-                  height: 52,
-                  fit: BoxFit.cover,
-                  cacheWidth: 104,
-                  filterQuality: FilterQuality.low,
-                  errorBuilder: (ctx, obj, e) => _placeholder(),
-                )
-              : _placeholder(),
-        ),
-        title: Text(
-          store.name,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 2),
-            Text(
-              subtitleLines.first,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: Colors.black54),
-            ),
-            if (subtitleLines.length > 1)
-              Text(
-                subtitleLines.sublist(1).join(' • '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11, color: Colors.black45),
-              ),
-            if (hasVisit) ...[
-              const SizedBox(height: 4),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.green.shade50,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: Colors.green.shade300),
-                ),
-                child: Text(
-                  store.visitedLabel!,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.green.shade900,
+    return AntdBox(
+      style: AntdBoxStyle(
+        color: token.colorBgContainer,
+        radius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        shadows: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: store.photoUrl != null
+                ? Image.network(
+                    store.photoUrl!,
+                    width: 52,
+                    height: 52,
+                    fit: BoxFit.cover,
+                    cacheWidth: 104,
+                    filterQuality: FilterQuality.low,
+                    errorBuilder: (ctx, obj, e) => _placeholder(),
+                  )
+                : _placeholder(),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 2),
+                Text(
+                  store.name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
                   ),
                 ),
-              ),
-            ],
-          ],
-        ),
-        trailing: PopupMenuButton<String>(
-          tooltip: 'Aksi',
-          onSelected: (value) {
-            if (value == 'edit') onEdit();
-            if (value == 'delete') onDelete();
-          },
-          itemBuilder: (context) => const [
-            PopupMenuItem(
-              value: 'edit',
-              child: ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.edit_rounded, size: 20),
-                title: Text('Edit'),
-              ),
+                Text(
+                  subtitleLines.first,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+                if (subtitleLines.length > 1)
+                  Text(
+                    subtitleLines.sublist(1).join(' • '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: Colors.black45),
+                  ),
+                if (hasVisit) ...[
+                  const SizedBox(height: 4),
+                  AntdTag(
+                    color: AntdColor.success,
+                    fill: AntdTagFill.outline,
+                    round: true,
+                    child: Text(
+                      store.visitedLabel!,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
-            PopupMenuItem(
-              value: 'delete',
-              child: ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.delete_rounded, size: 20, color: Colors.red),
-                title: Text('Hapus', style: TextStyle(color: Colors.red)),
-              ),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 8),
+          AntdIcon(
+            icon: AntdIcons.more,
+            style: AntdIconStyle(color: Colors.grey.shade700, size: 22),
+            onTap: () => _showActions(context),
+          ),
+        ],
       ),
     );
   }
 
+  void _showActions(BuildContext context) {
+    AntdActionSheet.show(
+      [
+        AntdSheetAction(
+          title: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AntdIcon(icon: AntdIcons.editFill),
+              SizedBox(width: 8),
+              Text('Edit'),
+            ],
+          ),
+          onTap: (_) => onEdit(),
+        ),
+        AntdSheetAction(
+          danger: true,
+          title: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AntdIcon(icon: AntdIcons.delete),
+              SizedBox(width: 8),
+              Text('Hapus'),
+            ],
+          ),
+          onTap: (_) => onDelete(),
+        ),
+      ],
+      cancelText: const Text('Batal'),
+    );
+  }
+
   Widget _placeholder() {
-    return CircleAvatar(
-      radius: 26,
-      backgroundColor: Colors.brown.shade100,
+    return AntdBox(
+      style: AntdBoxStyle(
+        size: 52,
+        alignment: Alignment.center,
+        radius: BorderRadius.circular(26),
+        color: Colors.brown.shade100,
+      ),
       child: Icon(Icons.store, color: Colors.brown.shade900),
     );
   }

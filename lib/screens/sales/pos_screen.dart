@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:antd_flutter_mobile/index.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../../config/antd_app_theme.dart';
 import '../../models/store.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/pos_provider.dart';
@@ -21,7 +23,7 @@ class PosScreen extends StatefulWidget {
 
 class _PosScreenState extends State<PosScreen> {
   final currencyFormatter = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
-  final _searchController = TextEditingController();
+  final _searchController = AntdInputController();
   Timer? _searchDebounce;
 
   @override
@@ -100,19 +102,15 @@ class _PosScreenState extends State<PosScreen> {
         final currentQty = posProvider.cart[product] ?? 0;
         if (currentQty < product.stock) {
           posProvider.addToCart(product, 1);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('${product.name} (+1) ditambahkan ke keranjang!'),
-              backgroundColor: Colors.green,
-              duration: const Duration(seconds: 2),
-            ),
+          AntdToast.show(
+            '${product.name} (+1) ditambahkan ke keranjang!',
+            position: AntdToastPosition.bottom,
+            toast: const AntdToast(type: AntdToastType.success),
           );
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Stok ${product.name} telah mencapai batas (${product.stock}).'),
-              backgroundColor: Colors.orange,
-            ),
+          AntdToast.show(
+            'Stok ${product.name} telah mencapai batas (${product.stock}).',
+            position: AntdToastPosition.bottom,
           );
         }
       } else {
@@ -120,11 +118,9 @@ class _PosScreenState extends State<PosScreen> {
         if (!isSales) {
           productProvider.loadProducts(search: scanned, inStock: true);
         }
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Produk dengan barcode "$scanned" tidak ditemukan dalam stok bawaan.'),
-            duration: const Duration(seconds: 2),
-          ),
+        AntdToast.show(
+          'Produk dengan barcode "$scanned" tidak ditemukan dalam stok bawaan.',
+          position: AntdToastPosition.bottom,
         );
       }
     }
@@ -140,13 +136,17 @@ class _PosScreenState extends State<PosScreen> {
 
     if (!mounted) return;
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    final token = AntdTheme.ofToken(context);
+
+    await AntdPopup(
+      position: AntdPosition.bottom,
+      style: AntdPopupStyle(
+        bodyStyle: AntdBoxStyle(
+          color: token.colorBgContainer,
+          radius: 20.radius.top,
+        ),
       ),
-      builder: (ctx) {
+      builder: (close, _) {
         String filter = '';
         return StatefulBuilder(
           builder: (context, setSheetState) {
@@ -158,123 +158,140 @@ class _PosScreenState extends State<PosScreen> {
                   (s.ownerName != null && s.ownerName!.toLowerCase().contains(q));
             }).toList();
 
-            return Container(
+            return SizedBox(
               height: MediaQuery.of(context).size.height * 0.75,
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Pilih Toko Pelanggan',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    decoration: InputDecoration(
-                      hintText: 'Cari nama toko / alamat...',
-                      prefixIcon: const Icon(Icons.search),
-                      filled: true,
-                      fillColor: Colors.grey.shade100,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Pilih Toko Pelanggan',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                        ),
+                        AntdIcon(
+                          icon: AntdIcons.close,
+                          onTap: () => close(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    AntdInput(
+                      placeholder: const Text('Cari nama toko / alamat...'),
+                      prefix: const AntdIcon(icon: AntdIcons.search),
+                      onChange: (val) {
+                        setSheetState(() => filter = (val ?? '').trim());
+                      },
+                      style: AntdInputStyle(
+                        bodyStyle: AntdBoxStyle(
+                          color: token.colorBgLayout,
+                          radius: 10.radius.all,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        ),
                       ),
                     ),
-                    onChanged: (val) {
-                      setSheetState(() => filter = val.trim());
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: filteredStores.isEmpty
-                        ? const Center(child: Text('Toko tidak ditemukan.'))
-                        : ListView.separated(
-                            itemCount: filteredStores.length,
-                            separatorBuilder: (context, index) => const Divider(height: 1),
-                            itemBuilder: (context, index) {
-                              final st = filteredStores[index];
-                              final isSelected = posProvider.selectedStore?.id == st.id;
-                              return ListTile(
-                                leading: CircleAvatar(
-                                  backgroundColor: isSelected ? Colors.green.shade100 : Colors.brown.shade50,
-                                  child: Icon(
-                                    isSelected ? Icons.check_circle : Icons.store_mall_directory_rounded,
-                                    color: isSelected ? Colors.green.shade800 : Colors.brown.shade800,
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: filteredStores.isEmpty
+                          ? const Center(
+                              child: AntdEmpty(
+                                description: Text('Toko tidak ditemukan.'),
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: filteredStores.length,
+                              separatorBuilder: (context, index) => const AntdDivider(),
+                              itemBuilder: (context, index) {
+                                final st = filteredStores[index];
+                                final isSelected = posProvider.selectedStore?.id == st.id;
+                                return AntdBox(
+                                  style: const AntdBoxStyle(
+                                    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 10),
                                   ),
-                                ),
-                                title: Text(
-                                  st.name,
-                                  style: TextStyle(
-                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                                    color: isSelected ? Colors.green.shade900 : Colors.black87,
+                                  onTap: () {
+                                    posProvider.selectStore(st);
+                                    close();
+                                    AntdToast.show(
+                                      'Toko "${st.name}" dipilih untuk transaksi ini.',
+                                      position: AntdToastPosition.bottom,
+                                      toast: const AntdToast(type: AntdToastType.success),
+                                    );
+                                  },
+                                  child: Row(
+                                    children: [
+                                      AntdBox(
+                                        style: AntdBoxStyle(
+                                          color: isSelected ? Colors.green.shade100 : Colors.brown.shade50,
+                                          radius: 20.radius.all,
+                                          size: 40,
+                                          alignment: Alignment.center,
+                                        ),
+                                        child: Icon(
+                                          isSelected ? Icons.check_circle : Icons.store_mall_directory_rounded,
+                                          color: isSelected ? Colors.green.shade800 : Colors.brown.shade800,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              st.name,
+                                              style: TextStyle(
+                                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                                                color: isSelected ? Colors.green.shade900 : Colors.black87,
+                                              ),
+                                            ),
+                                            Text(
+                                              st.address,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(fontSize: 12),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (isSelected)
+                                        const AntdTag(
+                                          color: AntdColor.success,
+                                          child: Text('Dipilih'),
+                                        ),
+                                    ],
                                   ),
-                                ),
-                                subtitle: Text(
-                                  st.address,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                                trailing: isSelected
-                                    ? const Chip(
-                                        label: Text('Dipilih', style: TextStyle(fontSize: 11, color: Colors.white)),
-                                        backgroundColor: Colors.green,
-                                      )
-                                    : null,
-                                onTap: () {
-                                  posProvider.selectStore(st);
-                                  Navigator.pop(ctx);
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('Toko "${st.name}" dipilih untuk transaksi ini.'),
-                                      duration: const Duration(seconds: 2),
-                                      backgroundColor: Colors.green,
-                                    ),
-                                  );
-                                },
-                              );
-                            },
-                          ),
-                  ),
-                ],
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
               ),
             );
           },
         );
       },
-    );
+    ).open();
   }
 
   Future<void> _checkoutAndPrintReceipt() async {
     final posProvider = Provider.of<PosProvider>(context, listen: false);
 
     if (posProvider.selectedStore == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Silakan pilih toko pelanggan terlebih dahulu.'),
-          backgroundColor: Colors.orange,
-        ),
+      AntdToast.show(
+        'Silakan pilih toko pelanggan terlebih dahulu.',
+        position: AntdToastPosition.bottom,
       );
       await _openStoreSelector();
       if (posProvider.selectedStore == null) return;
     }
 
     if (posProvider.cart.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Keranjang belanja masih kosong.'),
-          backgroundColor: Colors.orange,
-        ),
+      AntdToast.show(
+        'Keranjang belanja masih kosong.',
+        position: AntdToastPosition.bottom,
       );
       return;
     }
@@ -291,11 +308,10 @@ class _PosScreenState extends State<PosScreen> {
         ),
       );
     } else if (mounted && posProvider.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(posProvider.errorMessage!),
-          backgroundColor: Colors.redAccent,
-        ),
+      AntdToast.show(
+        posProvider.errorMessage!,
+        position: AntdToastPosition.bottom,
+        toast: const AntdToast(type: AntdToastType.fail),
       );
     }
   }
@@ -307,6 +323,8 @@ class _PosScreenState extends State<PosScreen> {
     final authProvider = Provider.of<AuthProvider>(context);
     final isSales = authProvider.user?.isSales == true;
 
+    final token = AntdTheme.ofToken(context);
+
     // For sales: use carried products; for admin: use full catalog
     final displayProducts = isSales
         ? posProvider.carriedProducts.where((p) {
@@ -317,119 +335,141 @@ class _PosScreenState extends State<PosScreen> {
         : productProvider.products;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Penjualan Bacco ke Toko', style: TextStyle(fontSize: 16)),
-            if (posProvider.selectedStore != null)
-              Text(
-                posProvider.selectedStore!.name,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
-                overflow: TextOverflow.ellipsis,
-              ),
-          ],
-        ),
-        backgroundColor: Colors.brown.shade800,
-        foregroundColor: Colors.white,
-      ),
+      backgroundColor: token.colorBgLayout,
       body: Column(
         children: [
+          AntdNavBar(
+            safeArea: AntdPosition.top,
+            onBack: () => Navigator.of(context).maybePop(),
+            backIcon: const AntdIcon(icon: AntdIcons.left),
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Penjualan Bacco ke Toko', style: TextStyle(fontSize: 16)),
+                if (posProvider.selectedStore != null)
+                  Text(
+                    posProvider.selectedStore!.name,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+            style: const AntdNavBarStyle(
+              bodyStyle: AntdBoxStyle(color: BaccoColors.primary),
+              titleStyle: AntdBoxStyle(
+                textStyle: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              backIconStyle: AntdIconStyle(color: Colors.white),
+            ),
+          ),
           // Store Info Banner — tappable to change/select store
-          InkWell(
+          AntdBox(
             onTap: _openStoreSelector,
-            child: Container(
+            style: AntdBoxStyle(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               color: posProvider.selectedStore != null
                   ? Colors.green.shade50
                   : Colors.orange.shade50,
-              child: Row(
-                children: [
-                  Icon(
-                    posProvider.selectedStore != null
-                        ? Icons.check_circle
-                        : Icons.store_mall_directory_rounded,
-                    color: posProvider.selectedStore != null
-                        ? Colors.green.shade700
-                        : Colors.orange.shade700,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          posProvider.selectedStore != null
-                              ? 'Toko Pelanggan (Check-In ✅)'
-                              : 'Ketuk untuk memilih toko pelanggan',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: posProvider.selectedStore != null
-                                ? Colors.green.shade800
-                                : Colors.orange.shade800,
-                          ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  posProvider.selectedStore != null
+                      ? Icons.check_circle
+                      : Icons.store_mall_directory_rounded,
+                  color: posProvider.selectedStore != null
+                      ? Colors.green.shade700
+                      : Colors.orange.shade700,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        posProvider.selectedStore != null
+                            ? 'Toko Pelanggan (Check-In ✅)'
+                            : 'Ketuk untuk memilih toko pelanggan',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: posProvider.selectedStore != null
+                              ? Colors.green.shade800
+                              : Colors.orange.shade800,
                         ),
+                      ),
+                      Text(
+                        posProvider.selectedStore?.name ??
+                            'Belum ada toko dipilih — Ketuk di sini',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: posProvider.selectedStore != null
+                              ? Colors.green.shade900
+                              : Colors.orange.shade900,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (posProvider.selectedStore?.address != null)
                         Text(
-                          posProvider.selectedStore?.name ??
-                              'Belum ada toko dipilih — Ketuk di sini',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                            color: posProvider.selectedStore != null
-                                ? Colors.green.shade900
-                                : Colors.orange.shade900,
-                          ),
+                          posProvider.selectedStore!.address,
+                          style: const TextStyle(fontSize: 11, color: Colors.black54),
                           overflow: TextOverflow.ellipsis,
                         ),
-                        if (posProvider.selectedStore?.address != null)
-                          Text(
-                            posProvider.selectedStore!.address,
-                            style: const TextStyle(fontSize: 11, color: Colors.black54),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                      ],
-                    ),
+                    ],
                   ),
-                  Icon(
-                    Icons.edit_note_rounded,
-                    color: posProvider.selectedStore != null
-                        ? Colors.green.shade600
-                        : Colors.orange.shade600,
-                    size: 20,
-                  ),
-                ],
-              ),
+                ),
+                Icon(
+                  Icons.edit_note_rounded,
+                  color: posProvider.selectedStore != null
+                      ? Colors.green.shade600
+                      : Colors.orange.shade600,
+                  size: 20,
+                ),
+              ],
             ),
           ),
 
           // Search Bar with CameraX Scanner
           Padding(
             padding: const EdgeInsets.all(12.0),
-            child: TextField(
+            child: AntdInput(
               controller: _searchController,
-              decoration: InputDecoration(
-                hintText: 'Cari produk / SKU / scan...',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.qr_code_scanner, color: Colors.brown),
-                  tooltip: 'Scan Barcode Kamera (CameraX)',
-                  onPressed: _scanBarcodeWithCamera,
-                ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              placeholder: const Text('Cari produk / SKU / scan...'),
+              prefix: const AntdIcon(icon: AntdIcons.search),
+              suffix: AntdIcon(
+                icon: AntdIcons.scanCode,
+                style: const AntdIconStyle(color: Colors.brown),
+                onTap: _scanBarcodeWithCamera,
               ),
-              onChanged: _onProductSearchChanged,
+              onChange: (v) => _onProductSearchChanged(v ?? ''),
+              style: AntdInputStyle(
+                bodyStyle: AntdBoxStyle(
+                  color: token.colorBgContainer,
+                  radius: 12.radius.all,
+                  border: Border.all(color: Colors.grey.shade300),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                ),
+              ),
             ),
           ),
 
           // Product Catalog Grid / List
           Expanded(
             child: posProvider.isLoading
-                ? const Center(child: CircularProgressIndicator())
+                ? const Center(child: AntdLoading())
                 : isSales && !posProvider.hasCarriedInventory
                     ? _buildNoInventoryBanner(context, posProvider)
                     : (isSales ? displayProducts.isEmpty : productProvider.products.isEmpty)
-                        ? const Center(child: Text('Katalog produk kosong atau habis.'))
+                        ? const Center(
+                            child: AntdEmpty(
+                              description: Text('Katalog produk kosong atau habis.'),
+                            ),
+                          )
                         : ListView.separated(
                             cacheExtent: 300,
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -440,16 +480,29 @@ class _PosScreenState extends State<PosScreen> {
                               final qtyInCart = posProvider.cart[product] ?? 0;
 
                               return RepaintBoundary(
-                                child: Card(
-                                  elevation: 1,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(12.0),
-                                    child: Row(
+                                child: AntdBox(
+                                  style: AntdBoxStyle(
+                                    color: token.colorBgContainer,
+                                    radius: 12.radius.all,
+                                    padding: 12.all,
+                                    border: Border.all(color: Colors.grey.shade200),
+                                    shadows: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(alpha: 0.05),
+                                        blurRadius: 4,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Row(
                                     children: [
-                                      CircleAvatar(
-                                        radius: 24,
-                                        backgroundColor: Colors.amber.shade100,
+                                      AntdBox(
+                                        style: AntdBoxStyle(
+                                          color: Colors.amber.shade100,
+                                          radius: 24.radius.all,
+                                          size: 48,
+                                          alignment: Alignment.center,
+                                        ),
                                         child: Icon(Icons.smoking_rooms, color: Colors.brown.shade800),
                                       ),
                                       const SizedBox(width: 12),
@@ -485,49 +538,53 @@ class _PosScreenState extends State<PosScreen> {
                                       if (qtyInCart > 0)
                                         Row(
                                           children: [
-                                            IconButton(
-                                              icon: const Icon(Icons.remove_circle_outline, color: Colors.red),
-                                              onPressed: () => posProvider.updateCartQuantity(product, qtyInCart - 1),
+                                            AntdIcon(
+                                              icon: AntdIcons.minusCircle,
+                                              style: const AntdIconStyle(color: Colors.red),
+                                              onTap: () => posProvider.updateCartQuantity(product, qtyInCart - 1),
                                             ),
-                                            Text(
-                                              '$qtyInCart',
-                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                            Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                                              child: Text(
+                                                '$qtyInCart',
+                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                              ),
                                             ),
-                                            IconButton(
-                                              icon: const Icon(Icons.add_circle_outline, color: Colors.green),
-                                              onPressed: qtyInCart < product.stock
+                                            AntdIcon(
+                                              icon: AntdIcons.addCircle,
+                                              style: const AntdIconStyle(color: Colors.green),
+                                              onTap: qtyInCart < product.stock
                                                   ? () => posProvider.updateCartQuantity(product, qtyInCart + 1)
                                                   : null,
                                             ),
                                           ],
                                         )
                                       else
-                                        ElevatedButton(
-                                          onPressed: product.stock > 0 ? () => posProvider.addToCart(product, 1) : null,
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: Colors.brown.shade700,
-                                            foregroundColor: Colors.white,
-                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                          ),
+                                        AntdButton(
+                                          disabled: product.stock <= 0,
+                                          onTap: product.stock > 0 ? () => posProvider.addToCart(product, 1) : null,
                                           child: const Text('Tambah'),
                                         ),
                                     ],
                                   ),
                                 ),
-                              ),
-                            );
-                          },
-                        ),
+                              );
+                            },
+                          ),
           ),
 
           // Bottom Cart Summary Bar
           if (posProvider.cart.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                boxShadow: [
-                  BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 8, offset: const Offset(0, -2)),
+            AntdBox(
+              style: AntdBoxStyle(
+                color: token.colorBgContainer,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                shadows: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 8,
+                    offset: const Offset(0, -2),
+                  ),
                 ],
               ),
               child: SafeArea(
@@ -552,32 +609,17 @@ class _PosScreenState extends State<PosScreen> {
                         ),
                       ],
                     ),
-                    ElevatedButton.icon(
-                      icon: posProvider.isLoading
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.receipt_long_rounded),
-                      label: Text(
+                    AntdButton(
+                      color: posProvider.selectedStore != null ? AntdColor.primary : AntdColor.warning,
+                      icon: const AntdIcon(icon: AntdIcons.receipt),
+                      loading: posProvider.isLoading,
+                      onTap: posProvider.isLoading ? null : _checkoutAndPrintReceipt,
+                      child: Text(
                         posProvider.isLoading
                             ? 'Memproses...'
                             : 'Selesaikan & Cetak Struk',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: posProvider.selectedStore != null
-                            ? Colors.brown.shade800
-                            : Colors.orange.shade800,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      onPressed: posProvider.isLoading ? null : _checkoutAndPrintReceipt,
                     ),
                   ],
                 ),
@@ -595,12 +637,12 @@ class _PosScreenState extends State<PosScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
+            AntdBox(
+              style: AntdBoxStyle(
                 color: Colors.orange.shade50,
-                borderRadius: BorderRadius.circular(16),
+                radius: 16.radius.all,
                 border: Border.all(color: Colors.orange.shade200),
+                padding: const EdgeInsets.all(20),
               ),
               child: Column(
                 children: [
@@ -624,16 +666,9 @@ class _PosScreenState extends State<PosScreen> {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 20),
-                  ElevatedButton.icon(
+                  AntdButton(
                     icon: const Icon(Icons.inventory_2_rounded),
-                    label: const Text('Input Stok Bawaan Sekarang'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.brown.shade800,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    onPressed: () async {
+                    onTap: () async {
                       await Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -645,12 +680,14 @@ class _PosScreenState extends State<PosScreen> {
                         posProvider.loadCarriedInventory();
                       }
                     },
+                    child: const Text('Input Stok Bawaan Sekarang'),
                   ),
                   const SizedBox(height: 10),
-                  TextButton.icon(
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Refresh'),
-                    onPressed: () => posProvider.loadCarriedInventory(),
+                  AntdButton(
+                    fill: AntdButtonFill.none,
+                    icon: const AntdIcon(icon: AntdIcons.loop),
+                    onTap: () => posProvider.loadCarriedInventory(),
+                    child: const Text('Refresh'),
                   ),
                 ],
               ),

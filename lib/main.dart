@@ -1,3 +1,4 @@
+import 'package:antd_flutter_mobile/index.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -5,6 +6,7 @@ import 'package:google_maps_flutter_android/google_maps_flutter_android.dart';
 import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart';
 import 'package:provider/provider.dart';
 
+import 'config/antd_app_theme.dart';
 import 'providers/auth_provider.dart';
 import 'providers/kpi_provider.dart';
 import 'providers/pos_provider.dart';
@@ -15,6 +17,7 @@ import 'services/offline_sync_service.dart';
 import 'screens/admin/admin_main_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/sales/sales_main_screen.dart';
+import 'widgets/app_skeleton.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -60,42 +63,28 @@ class BaccoApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => KpiProvider()),
         ChangeNotifierProvider(create: (_) => ScheduleProvider()),
       ],
-      child: MaterialApp(
-        title: 'Bacco Kanvas',
-        debugShowCheckedModeBanner: kDebugMode,
-        locale: const Locale('id', 'ID'),
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        supportedLocales: const [Locale('id', 'ID'), Locale('en', 'US')],
-        theme: ThemeData(
-          useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF4E342E), // Brown 800
-            primary: const Color(0xFF4E342E),
-            secondary: const Color(0xFFFFB300), // Amber 700
-            surface: const Color(0xFFFAF8F5),
-          ),
-          scaffoldBackgroundColor: const Color(0xFFF7F5F0),
-          appBarTheme: const AppBarTheme(elevation: 0, centerTitle: false),
-          cardTheme: CardThemeData(
-            elevation: 1.5,
-            shadowColor: Colors.transparent,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+      child: AntdProvider(
+        theme: baccoAntdTheme,
+        builder: (context, theme) => MaterialApp(
+          title: 'Bacco Kanvas',
+          debugShowCheckedModeBanner: kDebugMode,
+          locale: const Locale('id', 'ID'),
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: const [Locale('id', 'ID'), Locale('en', 'US')],
+          navigatorObservers: [AntdLayer.observer],
+          theme: ThemeData(
+            useMaterial3: true,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: BaccoColors.primary, // Brown 800
+              primary: BaccoColors.primary,
+              secondary: BaccoColors.accent, // Amber 700
+              surface: BaccoColors.surface,
             ),
-            color: Colors.white,
+            scaffoldBackgroundColor: BaccoColors.background,
+            appBarTheme: const AppBarTheme(elevation: 0, centerTitle: false),
           ),
-          elevatedButtonTheme: ElevatedButtonThemeData(
-            style: ElevatedButton.styleFrom(
-              elevation: 0,
-              shadowColor: Colors.transparent,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-          ),
+          home: const AuthGate(),
         ),
-        home: const AuthGate(),
       ),
     );
   }
@@ -106,34 +95,21 @@ class AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final token = AntdTheme.ofToken(context);
     final authRoute = context
         .select<
           AuthProvider,
           ({bool isChecking, bool isAuthenticated, bool isAdmin})
         >(
           (provider) => (
-            isChecking: provider.isLoading && provider.user == null,
+            isChecking: provider.isCheckingAuth,
             isAuthenticated: provider.isAuthenticated,
             isAdmin: provider.isAdmin,
           ),
         );
 
     if (authRoute.isChecking) {
-      return const Scaffold(
-        body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              CircularProgressIndicator(color: Color(0xFF4E342E)),
-              SizedBox(height: 16),
-              Text(
-                'Memuat Bacco Sales...',
-                style: TextStyle(color: Colors.black54),
-              ),
-            ],
-          ),
-        ),
-      );
+      return const LoginScreenSkeleton();
     }
 
     if (!authRoute.isAuthenticated) {

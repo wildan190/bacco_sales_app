@@ -1,17 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:antd_flutter_mobile/index.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import '../../models/store.dart';
+import '../../config/antd_app_theme.dart';
 import '../../models/visit_schedule.dart';
-import '../../providers/pos_provider.dart';
 import '../../providers/schedule_provider.dart';
 import '../../providers/store_provider.dart';
-import '../common/map_location_picker_screen.dart';
-import 'pos_screen.dart';
+import '../../services/api_service.dart';
+import '../../widgets/schedule_route_banner.dart';
+import '../../widgets/store_card_widget.dart';
 import 'route_navigation_screen.dart';
-import 'visit_form_screen.dart';
-
-const BorderRadius _storeBorderRadius = BorderRadius.all(Radius.circular(12));
 
 class StoreListScreen extends StatefulWidget {
   const StoreListScreen({super.key});
@@ -21,7 +20,8 @@ class StoreListScreen extends StatefulWidget {
 }
 
 class _StoreListScreenState extends State<StoreListScreen> {
-  final _searchController = TextEditingController();
+  final _searchController = AntdInputController();
+  int _activeTab = 0;
 
   @override
   void initState() {
@@ -45,726 +45,522 @@ class _StoreListScreenState extends State<StoreListScreen> {
     ).loadStores(search: query.trim());
   }
 
-  void _promptCheckInFirst(Store store) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.lock_clock, color: Colors.amber),
-            SizedBox(width: 8),
-            Text('POS Belum Terbuka'),
-          ],
-        ),
-        content: Text(
-          'Anda harus melakukan Check-In (mengambil foto toko ${store.name}) hari ini terlebih dahulu sebelum dapat menjual rokok via POS.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Nanti'),
-          ),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.camera_alt),
-            label: const Text('Check-In Sekarang'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.brown.shade800,
-              foregroundColor: Colors.white,
-              shape: const RoundedRectangleBorder(
-                borderRadius: _storeBorderRadius,
-              ),
+  @override
+  Widget build(BuildContext context) {
+    final token = AntdTheme.ofToken(context);
+
+    return Scaffold(
+      backgroundColor: token.colorBgLayout,
+      body: Column(
+        children: [
+          AntdNavBar(
+            safeArea: AntdPosition.top,
+            backIcon: Navigator.of(context).canPop()
+                ? const AntdIcon(icon: AntdIcons.left)
+                : null,
+            onBack: () => Navigator.of(context).maybePop(),
+            title: const Text('Rute & Kunjungan Toko'),
+            right: AntdIcon(
+              child: const Icon(Icons.alt_route, color: Colors.white),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const RouteNavigationScreen(),
+                  ),
+                );
+              },
             ),
-            onPressed: () {
-              Navigator.pop(ctx);
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => VisitFormScreen(store: store),
+            style: const AntdNavBarStyle(
+              bodyStyle: AntdBoxStyle(color: BaccoColors.primary),
+              titleStyle: AntdBoxStyle(
+                textStyle: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
                 ),
-              );
-            },
+              ),
+              backIconStyle: AntdIconStyle(color: Colors.white),
+              rightExpanded: false,
+            ),
+          ),
+          AntdTabs(
+            activeValue: _activeTab,
+            onChange: (value, index) => setState(() => _activeTab = index),
+            style: const AntdTabsStyle(
+              tabStyle: AntdBoxStyle(color: BaccoColors.primary),
+              titleStyle: AntdBoxStyle(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                textStyle: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              activeTitleStyle: AntdBoxStyle(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                textStyle: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              indicatorStyle: AntdBoxStyle(color: BaccoColors.accent, height: 2),
+            ),
+            tabs: [
+              AntdTab(
+                value: 0,
+                title: const Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.storefront_rounded, size: 20, color: Colors.white70),
+                    SizedBox(height: 2),
+                    Text('Toko'),
+                  ],
+                ),
+              ),
+              AntdTab(
+                value: 1,
+                title: const Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.event_note_rounded, size: 20, color: Colors.white70),
+                    SizedBox(height: 2),
+                    Text('Jadwal'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Expanded(
+            child: IndexedStack(
+              index: _activeTab,
+              children: [_buildStoreTab(), const SalesScheduleTab()],
+            ),
           ),
         ],
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildStoreTab() {
     final storeProvider = Provider.of<StoreProvider>(context);
     final scheduleProvider = Provider.of<ScheduleProvider>(context);
+    final token = AntdTheme.ofToken(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Rute & Kunjungan Toko'),
-        backgroundColor: Colors.brown.shade800,
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.alt_route),
-            tooltip: 'Buka Rute & Navigasi',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const RouteNavigationScreen(),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Schedule & GPS Route Banner
-          if (scheduleProvider.schedules.isNotEmpty)
-            Container(
-              margin: const EdgeInsets.fromLTRB(12, 10, 12, 2),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Colors.brown.shade800, Colors.brown.shade900],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: _storeBorderRadius,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.brown.withValues(alpha: 0.25),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
+    return Column(
+      children: [
+        // Schedule & GPS Route Banner Widget
+        ScheduleRouteBanner(scheduleProvider: scheduleProvider),
+
+        // Search Bar
+        Padding(
+          padding: const EdgeInsets.all(12.0),
+          child: AntdInput(
+            controller: _searchController,
+            placeholder: const Text('Cari nama toko pelanggan, alamat...'),
+            prefix: const AntdIcon(icon: AntdIcons.search),
+            clearable: false,
+            suffix: _searchController.text.isNotEmpty
+                ? AntdIcon(
+                    icon: AntdIcons.closeCircle,
+                    onTap: () {
+                      _searchController.clear();
+                      _onSearch('');
+                    },
+                  )
+                : null,
+            onSubmitted: _onSearch,
+            style: AntdInputStyle(
+              bodyStyle: AntdBoxStyle(
+                color: token.colorBgContainer,
+                radius: 12.radius.all,
+                border: Border.all(color: Colors.grey.shade300),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               ),
-              child: Row(
-                children: [
-                  const CircleAvatar(
-                    radius: 20,
-                    backgroundColor: Colors.amber,
-                    child: Icon(Icons.alt_route, color: Colors.brown, size: 22),
+            ),
+          ),
+        ),
+
+        // Stores List
+        Expanded(
+          child: storeProvider.isLoading
+              ? const Center(child: AntdLoading())
+              : RefreshIndicator(
+                  onRefresh: () => storeProvider.loadStores(
+                    search: _searchController.text.trim(),
+                    forceRefresh: true,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Rute Penjadwalan Hari Ini',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
+                  child: storeProvider.stores.isEmpty
+                      ? const Center(
+                          child: AntdEmpty(
+                            description: Text('Tidak ada data toko ditemukan.'),
                           ),
+                        )
+                      : ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(
+                            parent: BouncingScrollPhysics(),
+                          ),
+                          cacheExtent: 1200,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          itemCount: storeProvider.stores.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (context, index) {
+                            final store = storeProvider.stores[index];
+                            return StoreCardWidget(
+                              key: ValueKey('store_${store.id}'),
+                              store: store,
+                            );
+                          },
                         ),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Tab "Jadwal": menampilkan daftar jadwal kunjungan sales
+/// untuk tanggal yang dipilih (termasuk tanggal ke depan).
+class SalesScheduleTab extends StatefulWidget {
+  const SalesScheduleTab({super.key});
+
+  @override
+  State<SalesScheduleTab> createState() => _SalesScheduleTabState();
+}
+
+class _SalesScheduleTabState extends State<SalesScheduleTab>
+    with AutomaticKeepAliveClientMixin {
+  final ApiService _apiService = ApiService();
+
+  DateTime _selectedDate = DateTime.now();
+  List<VisitSchedule> _schedules = [];
+  bool _isLoading = true;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSchedules();
+  }
+
+  String _dateParam(DateTime date) =>
+      '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+  Future<void> _loadSchedules() async {
+    setState(() => _isLoading = true);
+
+    try {
+      final raw = await _apiService.getSchedules(date: _dateParam(_selectedDate));
+      if (!mounted) return;
+      setState(() {
+        _schedules = raw
+            .map((e) => VisitSchedule.fromJson(e as Map<String, dynamic>))
+            .toList();
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _schedules = [];
+        _isLoading = false;
+      });
+    }
+  }
+
+  void _shiftDay(int days) {
+    setState(() {
+      _selectedDate = DateTime(
+        _selectedDate.year,
+        _selectedDate.month,
+        _selectedDate.day + days,
+      );
+    });
+    _loadSchedules();
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2024),
+      lastDate: DateTime(2030),
+      locale: const Locale('id', 'ID'),
+    );
+    if (picked != null) {
+      setState(() => _selectedDate = picked);
+      _loadSchedules();
+    }
+  }
+
+  int get _dayDiff {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final selected = DateTime(
+      _selectedDate.year,
+      _selectedDate.month,
+      _selectedDate.day,
+    );
+    return selected.difference(today).inDays;
+  }
+
+  String get _relativeLabel {
+    switch (_dayDiff) {
+      case 0:
+        return 'Hari Ini';
+      case 1:
+        return 'Besok';
+      case -1:
+        return 'Kemarin';
+    }
+    return _dayDiff > 0 ? '$_dayDiff hari lagi' : '${-_dayDiff} hari lalu';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+
+    return Column(
+      children: [
+        // ── Date Navigator ─────────────────────────────────────────────
+        Container(
+          color: BaccoColors.primary,
+          padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+          child: Row(
+            children: [
+              AntdIcon(
+                child: const Icon(Icons.chevron_left_rounded, color: Colors.white),
+                onTap: () => _shiftDay(-1),
+              ),
+              Expanded(
+                child: AntdBox(
+                  onTap: _pickDate,
+                  style: AntdBoxStyle(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    radius: 20.radius.all,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.3),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    alignment: Alignment.center,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '$_relativeLabel • ${DateFormat('d MMMM yyyy', 'id_ID').format(_selectedDate)}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                      if (_schedules.isNotEmpty || !_isLoading)
                         Text(
-                          '${scheduleProvider.completedCount}/${scheduleProvider.totalCount} Toko Selesai Dikunjungi',
+                          '${_schedules.length} toko dijadwalkan',
                           style: const TextStyle(
                             color: Colors.white70,
                             fontSize: 11,
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  ElevatedButton.icon(
-                    icon: const Icon(Icons.navigation, size: 14),
-                    label: const Text('Arahkan Rute'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.amber,
-                      foregroundColor: Colors.brown.shade900,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: _storeBorderRadius,
-                      ),
-                    ),
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const RouteNavigationScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-
-          // Search Bar
-          Padding(
-            padding: const EdgeInsets.all(12.0),
-            child: TextField(
-              controller: _searchController,
-              decoration: InputDecoration(
-                hintText: 'Cari nama toko pelanggan, alamat...',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear),
-                        onPressed: () {
-                          _searchController.clear();
-                          _onSearch('');
-                        },
-                      )
-                    : null,
-                contentPadding: const EdgeInsets.symmetric(
-                  vertical: 0,
-                  horizontal: 16,
-                ),
-                border: OutlineInputBorder(borderRadius: _storeBorderRadius),
-              ),
-              onSubmitted: _onSearch,
-            ),
-          ),
-
-          // Stores List
-          Expanded(
-            child: storeProvider.isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : RefreshIndicator(
-                    onRefresh: () => storeProvider.loadStores(
-                      search: _searchController.text.trim(),
-                      forceRefresh: true,
-                    ),
-                    child: storeProvider.stores.isEmpty
-                        ? const Center(
-                            child: Text('Tidak ada data toko ditemukan.'),
-                          )
-                        : ListView.separated(
-                            cacheExtent: 300,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            itemCount: storeProvider.stores.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, index) {
-                              final store = storeProvider.stores[index];
-                              return RepaintBoundary(
-                                child: _buildStoreCard(context, store),
-                              );
-                            },
-                          ),
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStoreCard(BuildContext context, Store store) {
-    final isCheckedIn = store.canPos || store.isCheckedInToday;
-    final hasVisitLabel = store.visitedLabel != null;
-
-    final scheduleProvider = Provider.of<ScheduleProvider>(
-      context,
-      listen: false,
-    );
-    final schedule = scheduleProvider.schedules
-        .where((s) => s.storeId == store.id)
-        .firstOrNull;
-
-    return Card(
-      elevation: 3,
-      clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(borderRadius: _storeBorderRadius),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // ── HERO STORE COVER BANNER (if available) ───────────────────────
-          if (store.photoUrl != null)
-            Stack(
-              children: [
-                Image.network(
-                  store.photoUrl!,
-                  height: 140,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  cacheWidth: 800,
-                  filterQuality: FilterQuality.low,
-                  loadingBuilder: (ctx, child, progress) {
-                    if (progress == null) return child;
-                    return Container(
-                      height: 140,
-                      color: Colors.brown.shade50,
-                      child: const Center(
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    );
-                  },
-                  errorBuilder: (ctx, obj, e) => _buildNoPhotoHeader(store, schedule, isCheckedIn),
-                ),
-                // Gradient scrim overlay
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.black.withValues(alpha: 0.4),
-                          Colors.transparent,
-                          Colors.black.withValues(alpha: 0.8),
-                        ],
-                        stops: const [0.0, 0.4, 1.0],
-                      ),
-                    ),
-                  ),
-                ),
-                // Top floating badges: Schedule Stop & POS Status
-                Positioned(
-                  top: 8,
-                  left: 10,
-                  right: 10,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      if (schedule != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.65),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.white24),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                schedule.isCompleted ? Icons.check_circle : Icons.alt_route,
-                                size: 12,
-                                color: schedule.isCompleted ? Colors.lightGreenAccent : Colors.amberAccent,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Stop #${schedule.sequence}${schedule.distanceFormatted.isNotEmpty ? ' • ${schedule.distanceFormatted}' : ''}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      else
-                        const SizedBox.shrink(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: isCheckedIn
-                              ? Colors.green.shade700.withValues(alpha: 0.95)
-                              : Colors.orange.shade800.withValues(alpha: 0.95),
-                          borderRadius: BorderRadius.circular(8),
-                          boxShadow: [
-                            BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 4),
-                          ],
-                        ),
-                        child: Text(
-                          isCheckedIn ? 'POS TERBUKA ✅' : 'POS TERKUNCI 🔒',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ),
-                // Bottom overlay: Store Name
-                Positioned(
-                  bottom: 8,
-                  left: 12,
-                  right: 12,
-                  child: Text(
-                    store.name,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                      shadows: [
-                        Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 1)),
-                      ],
+              ),
+              AntdIcon(
+                child: const Icon(Icons.chevron_right_rounded, color: Colors.white),
+                onTap: () => _shiftDay(1),
+              ),
+            ],
+          ),
+        ),
+
+        // ── Quick Jump ─────────────────────────────────────────────────
+        Container(
+          width: double.infinity,
+          color: Colors.brown.shade50,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              _quickChip('Hari Ini', 0),
+              const SizedBox(width: 8),
+              _quickChip('Besok', 1),
+              const SizedBox(width: 8),
+              _quickChip('Lusa', 2),
+            ],
+          ),
+        ),
+
+        // ── List ───────────────────────────────────────────────────────
+        Expanded(
+          child: _isLoading
+              ? const Center(child: AntdLoading())
+              : RefreshIndicator(
+                  onRefresh: _loadSchedules,
+                  child: _schedules.isEmpty
+                      ? _buildEmpty()
+                      : ListView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(
+                            parent: BouncingScrollPhysics(),
+                          ),
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 20),
+                          itemCount: _schedules.length,
+                          itemBuilder: (context, index) =>
+                              _buildScheduleCard(_schedules[index]),
+                        ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _quickChip(String label, int dayOffset) {
+    final isActive = _dayDiff == dayOffset;
+    return AntdTag(
+      color: AntdColor.primary,
+      round: true,
+      fill: isActive ? AntdTagFill.solid : AntdTagFill.outline,
+      onTap: () {
+        final now = DateTime.now();
+        setState(() {
+          _selectedDate = DateTime(
+            now.year,
+            now.month,
+            now.day + dayOffset,
+          );
+        });
+        _loadSchedules();
+      },
+      child: Text(label),
+    );
+  }
+
+  Widget _buildScheduleCard(VisitSchedule s) {
+    final statusColor = s.isCompleted
+        ? Colors.green.shade600
+        : s.status == 'cancelled'
+        ? Colors.red.shade600
+        : Colors.orange.shade600;
+    final statusLabel = s.isCompleted
+        ? 'Selesai'
+        : s.status == 'cancelled'
+        ? 'Dibatalkan'
+        : 'Pending';
+    final statusIcon = s.isCompleted
+        ? Icons.check_circle_rounded
+        : s.status == 'cancelled'
+        ? Icons.cancel_rounded
+        : Icons.schedule_rounded;
+    final token = AntdTheme.ofToken(context);
+
+    return AntdBox(
+      style: AntdBoxStyle(
+        margin: const EdgeInsets.only(bottom: 10),
+        color: token.colorBgContainer,
+        radius: 12.radius.all,
+        border: Border.all(color: Colors.grey.shade200),
+        shadows: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      ),
+      child: Row(
+        children: [
+          AntdBox(
+            style: AntdBoxStyle(
+              color: Colors.brown.shade50,
+              radius: 20.radius.all,
+              size: 40,
+              alignment: Alignment.center,
+            ),
+            child: Text(
+              '${s.sequence}',
+              style: TextStyle(
+                color: Colors.brown.shade800,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.storeName,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  s.storeAddress,
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (s.notes != null && s.notes!.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Catatan: ${s.notes}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.blue.shade700,
+                      fontStyle: FontStyle.italic,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              ],
-            )
-          else
-            _buildNoPhotoHeader(store, schedule, isCheckedIn),
-
-          // ── CARD BODY DETAILS ─────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (store.ownerName != null && store.ownerName!.isNotEmpty) ...[
-                  Row(
-                    children: [
-                      const Icon(Icons.person_outline, size: 15, color: Colors.black54),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Pemilik: ${store.ownerName}${store.phone != null && store.phone!.isNotEmpty ? ' (${store.phone})' : ''}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.black87,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
                 ],
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.location_on_outlined, size: 15, color: Colors.black54),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        store.address,
-                        style: const TextStyle(fontSize: 12, color: Colors.black87),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-
-            // Visited Label Banner
-            if (hasVisitLabel)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: isCheckedIn
-                      ? Colors.green.shade50
-                      : Colors.grey.shade100,
-                  borderRadius: _storeBorderRadius,
-                  border: Border.all(
-                    color: isCheckedIn
-                        ? Colors.green.shade300
-                        : Colors.grey.shade300,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      isCheckedIn ? Icons.check_circle : Icons.history,
-                      size: 16,
-                      color: isCheckedIn ? Colors.green : Colors.black54,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        store.visitedLabel!,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: isCheckedIn
-                              ? Colors.green.shade900
-                              : Colors.black87,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.red.shade50,
-                  borderRadius: _storeBorderRadius,
-                  border: Border.all(color: Colors.red.shade200),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.lock_outline, size: 16, color: Colors.red),
-                    SizedBox(width: 6),
-                    Text(
-                      'Wajib ambil foto kunjungan untuk membuka fitur POS',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.red,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-            const SizedBox(height: 12),
-            if (store.latitude != null && store.longitude != null) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.directions, size: 16),
-                      label: const Text(
-                        'Rute GPS',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.blue.shade800,
-                        minimumSize: const Size(0, 44),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        shape: const RoundedRectangleBorder(
-                          borderRadius: _storeBorderRadius,
-                        ),
-                      ),
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => RouteNavigationScreen(
-                              initialSchedule: schedule,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.map_outlined, size: 16),
-                      label: const Text(
-                        'Lihat Peta',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.green.shade800,
-                        minimumSize: const Size(0, 44),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        shape: const RoundedRectangleBorder(
-                          borderRadius: _storeBorderRadius,
-                        ),
-                      ),
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => MapLocationPickerScreen(
-                              initialLat: store.latitude,
-                              initialLng: store.longitude,
-                              initialAddress: store.address,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-            ],
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: isCheckedIn
-                          ? Colors.grey.shade700
-                          : Colors.brown.shade800,
-                      minimumSize: const Size(0, 64),
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: _storeBorderRadius,
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 8,
-                      ),
-                    ),
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => VisitFormScreen(store: store),
-                        ),
-                      );
-                    },
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.camera_alt, size: 18),
-                        const SizedBox(height: 4),
-                        Text(
-                          isCheckedIn ? 'Foto Ulang' : '1. Check-In Foto',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isCheckedIn
-                          ? Colors.green.shade800
-                          : Colors.grey.shade400,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(0, 64),
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: _storeBorderRadius,
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 8,
-                      ),
-                    ),
-                    onPressed: isCheckedIn
-                        ? () {
-                            final posProvider = Provider.of<PosProvider>(
-                              context,
-                              listen: false,
-                            );
-                            posProvider.selectStore(store);
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => PosScreen(store: store),
-                              ),
-                            );
-                          }
-                        : () => _promptCheckInFirst(store),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          isCheckedIn ? Icons.point_of_sale : Icons.lock,
-                          size: 18,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          isCheckedIn ? '2. Jual (POS)' : 'Terkunci',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
               ],
             ),
-          ],
-        ),
-      ),
-    ],
-  ),
-);
-  }
-
-  Widget _buildNoPhotoHeader(Store store, VisitSchedule? schedule, bool isCheckedIn) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-      decoration: BoxDecoration(
-        color: Colors.brown.shade50.withValues(alpha: 0.7),
-        border: Border(bottom: BorderSide(color: Colors.brown.shade100)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (schedule != null)
-            Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: schedule.isCompleted ? Colors.green.shade50 : Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: schedule.isCompleted ? Colors.green.shade300 : Colors.blue.shade300,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    schedule.isCompleted ? Icons.check_circle : Icons.alt_route,
-                    size: 13,
-                    color: schedule.isCompleted ? Colors.green.shade700 : Colors.blue.shade700,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Stop #${schedule.sequence} Terjadwal Hari Ini'
-                    '${schedule.distanceFormatted.isNotEmpty ? ' • ${schedule.distanceFormatted}' : ''}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: schedule.isCompleted ? Colors.green.shade900 : Colors.blue.shade900,
-                    ),
-                  ),
-                ],
-              ),
+          ),
+          const SizedBox(width: 8),
+          AntdBox(
+            style: AntdBoxStyle(
+              color: statusColor.withValues(alpha: 0.12),
+              radius: 12.radius.all,
+              border: Border.all(color: statusColor.withValues(alpha: 0.5)),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             ),
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: isCheckedIn ? Colors.green.shade100 : Colors.amber.shade100,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  isCheckedIn ? Icons.verified_rounded : Icons.storefront_rounded,
-                  color: isCheckedIn ? Colors.green.shade800 : Colors.brown.shade800,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  store.name,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: isCheckedIn ? Colors.green.shade50 : Colors.orange.shade50,
-                  borderRadius: _storeBorderRadius,
-                  border: Border.all(
-                    color: isCheckedIn ? Colors.green.shade300 : Colors.orange.shade300,
-                  ),
-                ),
-                child: Text(
-                  isCheckedIn ? 'POS TERBUKA ✅' : 'POS TERKUNCI 🔒',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(statusIcon, size: 12, color: statusColor),
+                const SizedBox(width: 4),
+                Text(
+                  statusLabel,
                   style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: isCheckedIn ? Colors.green.shade900 : Colors.orange.shade900,
+                    fontSize: 11,
+                    color: statusColor,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildEmpty() {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        SizedBox(height: MediaQuery.of(context).size.height * 0.12),
+        const AntdEmpty(
+          description: Text('Belum ada jadwal\npada tanggal ini'),
+        ),
+      ],
     );
   }
 }

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:antd_flutter_mobile/index.dart';
 import 'package:intl/intl.dart';
+import '../../config/antd_app_theme.dart';
 import '../../models/order.dart';
 import '../../services/api_service.dart';
 import 'receipt_screen.dart';
@@ -111,79 +113,128 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
         );
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal memuat struk: $e')),
+      AntdToast.show(
+        'Gagal memuat struk: $e',
+        position: AntdToastPosition.bottom,
+        toast: const AntdToast(type: AntdToastType.fail),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final token = AntdTheme.ofToken(context);
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Riwayat Transaksi POS'),
-        backgroundColor: Colors.brown.shade800,
-        foregroundColor: Colors.white,
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: () => _loadOrders(forceRefresh: true),
-              child: _orders.isEmpty
-                  ? Center(
-                      child: Text(_errorMessage ?? 'Belum ada transaksi.'),
-                    )
-                  : ListView.separated(
-                      controller: _scrollController,
-                      padding: const EdgeInsets.all(12),
-                      itemCount: _orders.length + (_isLoadingMore ? 1 : 0),
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, index) {
-                        if (index == _orders.length) {
-                          return Container(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            alignment: Alignment.center,
-                            child: const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.brown),
-                            ),
-                          );
-                        }
-                        final order = _orders[index];
-                        return Card(
-                          elevation: 1,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: Colors.green.shade100,
-                              child: const Icon(Icons.receipt, color: Colors.green),
-                            ),
-                            title: Text(
-                              order.invoiceNumber,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('Toko: ${order.storeName ?? "-"}'),
-                                Text(
-                                  'Total: ${currencyFormatter.format(order.totalAmount)} • Kembalian: ${currencyFormatter.format(order.changeDue)}',
-                                  style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.black87),
-                                ),
-                              ],
-                            ),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.print, color: Colors.brown),
-                              tooltip: 'Lihat & Print Struk',
-                              onPressed: () => _openReceipt(order),
-                            ),
-                            onTap: () => _openReceipt(order),
-                          ),
-                        );
-                      },
-                    ),
+      backgroundColor: token.colorBgLayout,
+      body: Column(
+        children: [
+          AntdNavBar(
+            safeArea: AntdPosition.top,
+            onBack: () => Navigator.of(context).maybePop(),
+            backIcon: const AntdIcon(icon: AntdIcons.left),
+            title: const Text('Riwayat Transaksi POS'),
+            style: const AntdNavBarStyle(
+              bodyStyle: AntdBoxStyle(color: BaccoColors.primary),
+              titleStyle: AntdBoxStyle(
+                textStyle: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              backIconStyle: AntdIconStyle(color: Colors.white),
             ),
+          ),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: AntdLoading())
+                : RefreshIndicator(
+                    onRefresh: () => _loadOrders(forceRefresh: true),
+                    child: _orders.isEmpty
+                        ? ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: [
+                              SizedBox(height: MediaQuery.of(context).size.height * 0.15),
+                              AntdEmpty(
+                                description: Text(_errorMessage ?? 'Belum ada transaksi.'),
+                              ),
+                            ],
+                          )
+                        : ListView.separated(
+                            controller: _scrollController,
+                            padding: const EdgeInsets.all(12),
+                            itemCount: _orders.length + (_isLoadingMore ? 1 : 0),
+                            separatorBuilder: (_, _) => const SizedBox(height: 10),
+                            itemBuilder: (context, index) {
+                              if (index == _orders.length) {
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(vertical: 16),
+                                  alignment: Alignment.center,
+                                  child: const AntdLoading(),
+                                );
+                              }
+                              final order = _orders[index];
+                              return AntdBox(
+                                style: AntdBoxStyle(
+                                  color: token.colorBgContainer,
+                                  radius: 12.radius.all,
+                                  padding: 12.all,
+                                  border: Border.all(color: Colors.grey.shade200),
+                                  shadows: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.05),
+                                      blurRadius: 4,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                onTap: () => _openReceipt(order),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    AntdBox(
+                                      style: AntdBoxStyle(
+                                        color: Colors.green.shade100,
+                                        radius: 20.radius.all,
+                                        size: 40,
+                                        alignment: Alignment.center,
+                                      ),
+                                      child: const AntdIcon(
+                                        icon: AntdIcons.receipt,
+                                        style: AntdIconStyle(color: Colors.green),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            order.invoiceNumber,
+                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                          ),
+                                          Text('Toko: ${order.storeName ?? "-"}'),
+                                          Text(
+                                            'Total: ${currencyFormatter.format(order.totalAmount)} • Kembalian: ${currencyFormatter.format(order.changeDue)}',
+                                            style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.black87),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    AntdIcon(
+                                      child: const Icon(Icons.print, color: Colors.brown),
+                                      onTap: () => _openReceipt(order),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }

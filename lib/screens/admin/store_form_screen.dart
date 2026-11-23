@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:antd_flutter_mobile/index.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
+import '../../config/antd_app_theme.dart';
 import '../../config/google_maps_config.dart';
 import '../../models/store.dart';
 import '../../providers/store_provider.dart';
@@ -28,7 +30,7 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
   final _phoneController = TextEditingController();
   final _addressController = TextEditingController();
   final _notesController = TextEditingController();
-  final _searchController = TextEditingController();
+  final _searchController = AntdInputController();
 
   final GoogleMapsService _mapsService = GoogleMapsService();
   final Completer<GoogleMapController> _mapCompleter = Completer();
@@ -36,14 +38,15 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
   final ImagePicker _imagePicker = ImagePicker();
 
   late LatLng _selectedLocation;
+  LatLng? _lastCameraTarget;
+  LatLng? _skipIdleFor;
+  Timer? _geocodeDebounce;
   bool _isLoadingAddress = false;
   bool _isSaving = false;
-  bool _skipNextGeocodeOnCameraIdle = true;
   List<GoogleMapLocationResult> _searchResults = [];
   bool _isSearching = false;
   String? _addressError;
   String? _searchError;
-  Timer? _mapIdleTimer;
   Timer? _searchDebounce;
 
   List<Map<String, dynamic>> _salesUsers = [];
@@ -80,6 +83,9 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
       );
       _fetchAddressForLocation(_selectedLocation);
     }
+    // Posisi awal peta sama dengan lokasi ini, jadi idle pertama tidak perlu
+    // memanggil geocoding ulang.
+    _skipIdleFor = _selectedLocation;
   }
 
   Future<void> _loadSalesUsers() async {
@@ -120,8 +126,8 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
     _addressController.dispose();
     _notesController.dispose();
     _searchController.dispose();
-    _mapIdleTimer?.cancel();
     _searchDebounce?.cancel();
+    _geocodeDebounce?.cancel();
     super.dispose();
   }
 
@@ -138,44 +144,42 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Gagal memilih gambar.')),
+        AntdToast.show(
+          'Gagal memilih gambar.',
+          position: AntdToastPosition.bottom,
+          toast: const AntdToast(type: AntdToastType.fail),
         );
       }
     }
   }
 
   void _showImageSourceSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 8),
-            ListTile(
-              leading: const Icon(Icons.camera_alt_rounded),
-              title: const Text('Ambil Foto dari Kamera'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _pickStoreImage(ImageSource.camera);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_rounded),
-              title: const Text('Pilih dari Galeri'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _pickStoreImage(ImageSource.gallery);
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
+    AntdActionSheet.show(
+      [
+        AntdSheetAction(
+          title: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AntdIcon(icon: AntdIcons.camera),
+              SizedBox(width: 8),
+              Text('Ambil Foto dari Kamera'),
+            ],
+          ),
+          onTap: (_) => _pickStoreImage(ImageSource.camera),
         ),
-      ),
+        AntdSheetAction(
+          title: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AntdIcon(icon: AntdIcons.pictures),
+              SizedBox(width: 8),
+              Text('Pilih dari Galeri'),
+            ],
+          ),
+          onTap: (_) => _pickStoreImage(ImageSource.gallery),
+        ),
+      ],
+      cancelText: const Text('Batal'),
     );
   }
 
@@ -208,25 +212,55 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
     }
   }
 
+  /// Menyimpan posisi kamera terakhir; nilainya dipakai saat peta berhenti.
   void _onCameraMove(CameraPosition position) {
-    _selectedLocation = position.target;
+    _lastCameraTarget = position.target;
   }
 
+  /// Peta berhenti digeser: titik paling tengah layar menjadi lokasi toko,
+  /// karena pin selalu ditempel di tengah peta.
   void _onCameraIdle() {
-    if (_skipNextGeocodeOnCameraIdle) {
-      _skipNextGeocodeOnCameraIdle = false;
+    final target = _lastCameraTarget;
+    if (target == null) return;
+
+    // Koordinat ini sudah punya alamat (dari hasil search / ketukan peta),
+    // jadi tidak perlu memanggil geocoding lagi.
+    final skipFor = _skipIdleFor;
+    if (skipFor != null &&
+        (skipFor.latitude - target.latitude).abs() < 1e-6 &&
+        (skipFor.longitude - target.longitude).abs() < 1e-6) {
+      _skipIdleFor = null;
       return;
     }
-    _mapIdleTimer?.cancel();
-    _mapIdleTimer = Timer(const Duration(milliseconds: 700), () {
-      _fetchAddressForLocation(_selectedLocation);
+
+    // Debounce agar tidak memanggil geocoding berkali-kali saat peta berhenti.
+    _geocodeDebounce?.cancel();
+    _geocodeDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      setState(() => _selectedLocation = target);
+      _fetchAddressForLocation(target);
     });
   }
 
-  void _onMapTapped(LatLng position) async {
-    setState(() => _selectedLocation = position);
+  /// Menggeser kamera secara programatik (hasil search / ketukan peta).
+  Future<void> _moveCameraTo(LatLng position, {double? zoom}) async {
+    _skipIdleFor = position;
     final controller = await _mapCompleter.future;
-    controller.animateCamera(CameraUpdate.newLatLng(position));
+    if (zoom != null) {
+      await controller.animateCamera(
+        CameraUpdate.newCameraPosition(
+          CameraPosition(target: position, zoom: zoom),
+        ),
+      );
+    } else {
+      await controller.animateCamera(CameraUpdate.newLatLng(position));
+    }
+  }
+
+  void _onMapTapped(LatLng position) {
+    setState(() => _selectedLocation = position);
+    _fetchAddressForLocation(position);
+    _moveCameraTo(position);
   }
 
   void _onSearchChanged(String query) {
@@ -273,7 +307,7 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
     });
   }
 
-  void _selectSearchResult(GoogleMapLocationResult result) async {
+  void _selectSearchResult(GoogleMapLocationResult result) {
     _searchController.text = result.formattedAddress;
     setState(() {
       _selectedLocation = LatLng(result.latitude, result.longitude);
@@ -283,13 +317,17 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
       _addressError = null;
     });
 
-    final controller = await _mapCompleter.future;
-    _skipNextGeocodeOnCameraIdle = true;
-    controller.animateCamera(
-      CameraUpdate.newCameraPosition(
-        CameraPosition(target: _selectedLocation, zoom: 17),
-      ),
-    );
+    _moveCameraTo(_selectedLocation, zoom: 17);
+  }
+
+  String _selectedSalesLabel() {
+    if (_selectedSalesId == null) return '-- Pilih Sales Rep --';
+    for (final u in _salesUsers) {
+      if (u['id'] == _selectedSalesId) {
+        return '${u['name']} (${u['email'] ?? "-"})';
+      }
+    }
+    return '-- Pilih Sales Rep --';
   }
 
   Future<void> _saveStore() async {
@@ -349,730 +387,852 @@ class _StoreFormScreenState extends State<StoreFormScreen> {
       final msg = _selectedSalesId != null && _isDaily
           ? 'Toko berhasil disimpan & dijadwalkan harian ke sales!'
           : 'Toko berhasil disimpan!';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg), backgroundColor: Colors.green),
+      AntdToast.show(
+        msg,
+        position: AntdToastPosition.bottom,
+        toast: const AntdToast(type: AntdToastType.success),
       );
       Navigator.pop(context);
     } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(storeProvider.errorMessage ?? 'Gagal menyimpan toko.'),
-          backgroundColor: Colors.redAccent,
-        ),
+      AntdToast.show(
+        storeProvider.errorMessage ?? 'Gagal menyimpan toko.',
+        position: AntdToastPosition.bottom,
+        toast: const AntdToast(type: AntdToastType.fail),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final token = AntdTheme.ofToken(context);
+
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.storeToEdit == null
-              ? 'Input Lokasi Toko Baru'
-              : 'Edit Lokasi Toko',
-        ),
-        backgroundColor: Colors.brown.shade900,
-        foregroundColor: Colors.white,
-      ),
-      body: Form(
-        key: _formKey,
-        child: Column(
-          children: [
-            // EMBEDDED GOOGLE MAP SECTION (Right inside the screen)
-            SizedBox(
-              height: 250,
-              child: Stack(
-                children: [
-                  GoogleMap(
-                    initialCameraPosition: CameraPosition(
-                      target: _selectedLocation,
-                      zoom: 15,
-                    ),
-                    myLocationEnabled: true,
-                    myLocationButtonEnabled: false,
-                    zoomControlsEnabled: false,
-                    onMapCreated: (ctrl) {
-                      if (!_mapCompleter.isCompleted) {
-                        _mapCompleter.complete(ctrl);
-                      }
-                    },
-                    onCameraMove: _onCameraMove,
-                    onCameraIdle: _onCameraIdle,
-                    onTap: _onMapTapped,
-                  ),
-
-                  // Center Map Pin
-                  const Center(
-                    child: Padding(
-                      padding: EdgeInsets.only(bottom: 30),
-                      child: Icon(
-                        Icons.location_on,
-                        size: 44,
-                        color: Colors.red,
-                      ),
-                    ),
-                  ),
-
-                  // Map instruction badge
-                  Positioned(
-                    bottom: 8,
-                    left: 12,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.touch_app, size: 14, color: Colors.amber),
-                          SizedBox(width: 4),
-                          Text(
-                            'Geser peta untuk sesuaikan titik',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Search Address in Map
-                  Positioned(
-                    top: 10,
-                    left: 10,
-                    right: 10,
-                    child: Column(
-                      children: [
-                        Container(
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(10),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.15),
-                                blurRadius: 6,
-                              ),
-                            ],
-                          ),
-                          child: TextField(
-                            controller: _searchController,
-                            decoration: InputDecoration(
-                              hintText: 'Cari tempat / jalan di Google Maps...',
-                              hintStyle: const TextStyle(fontSize: 12),
-                              prefixIcon: const Icon(
-                                Icons.search,
-                                size: 20,
-                                color: Colors.brown,
-                              ),
-                              suffixIcon: _searchController.text.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(Icons.clear, size: 18),
-                                      onPressed: () {
-                                        _searchController.clear();
-                                        setState(() => _searchResults = []);
-                                      },
-                                    )
-                                  : null,
-                              contentPadding: const EdgeInsets.symmetric(
-                                vertical: 8,
-                              ),
-                              border: InputBorder.none,
-                            ),
-                            onChanged: _onSearchChanged,
-                          ),
-                        ),
-                        if (_isSearching)
-                          Container(
-                            margin: const EdgeInsets.only(top: 2),
-                            padding: const EdgeInsets.all(6),
-                            color: Colors.white,
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                SizedBox(
-                                  height: 12,
-                                  width: 12,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  'Mencari di Google Maps...',
-                                  style: TextStyle(fontSize: 11),
-                                ),
-                              ],
-                            ),
-                          ),
-                        if (_searchError != null)
-                          Container(
-                            width: double.infinity,
-                            margin: const EdgeInsets.only(top: 2),
-                            padding: const EdgeInsets.all(8),
-                            color: Colors.white,
-                            child: Text(
-                              _searchError!,
-                              style: const TextStyle(
-                                color: Colors.red,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        if (_searchResults.isNotEmpty)
-                          Container(
-                            margin: const EdgeInsets.only(top: 2),
-                            constraints: const BoxConstraints(maxHeight: 160),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(8),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.15),
-                                  blurRadius: 6,
-                                ),
-                              ],
-                            ),
-                            child: ListView.separated(
-                              shrinkWrap: true,
-                              padding: EdgeInsets.zero,
-                              itemCount: _searchResults.length,
-                              separatorBuilder: (_, _) =>
-                                  const Divider(height: 1),
-                              itemBuilder: (context, index) {
-                                final item = _searchResults[index];
-                                return ListTile(
-                                  dense: true,
-                                  leading: const Icon(
-                                    Icons.place,
-                                    size: 16,
-                                    color: Colors.brown,
-                                  ),
-                                  title: Text(
-                                    item.formattedAddress,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                  onTap: () => _selectSearchResult(item),
-                                );
-                              },
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+      backgroundColor: token.colorBgLayout,
+      body: Column(
+        children: [
+          AntdNavBar(
+            safeArea: AntdPosition.top,
+            backIcon: Navigator.of(context).canPop()
+                ? const AntdIcon(icon: AntdIcons.left)
+                : null,
+            onBack: () => Navigator.of(context).maybePop(),
+            title: Text(
+              widget.storeToEdit == null
+                  ? 'Input Lokasi Toko Baru'
+                  : 'Edit Lokasi Toko',
             ),
-
-            // FORM FIELDS SECTION
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
+            style: const AntdNavBarStyle(
+              bodyStyle: AntdBoxStyle(color: BaccoColors.primary),
+              titleStyle: AntdBoxStyle(
+                textStyle: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextFormField(
-                      controller: _nameController,
-                      decoration: InputDecoration(
-                        labelText: 'Nama Toko *',
-                        prefixIcon: const Icon(Icons.storefront),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      validator: (v) => v == null || v.trim().isEmpty
-                          ? 'Nama toko wajib diisi'
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-
-                    Row(
+              ),
+              backIconStyle: AntdIconStyle(color: Colors.white),
+              rightExpanded: false,
+            ),
+          ),
+          Expanded(
+            child: Form(
+              key: _formKey,
+              child: Column(
+                children: [
+                  // EMBEDDED GOOGLE MAP SECTION (Right inside the screen)
+                  SizedBox(
+                    height: 250,
+                    child: Stack(
                       children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _ownerController,
-                            decoration: InputDecoration(
-                              labelText: 'Nama Pemilik',
-                              prefixIcon: const Icon(Icons.person_outline),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
+                        GoogleMap(
+                          initialCameraPosition: CameraPosition(
+                            target: _selectedLocation,
+                            zoom: 15,
                           ),
+                          myLocationEnabled: true,
+                          myLocationButtonEnabled: false,
+                          zoomControlsEnabled: false,
+                          onMapCreated: (ctrl) {
+                            if (!_mapCompleter.isCompleted) {
+                              _mapCompleter.complete(ctrl);
+                            }
+                          },
+                          onTap: _onMapTapped,
+                          onCameraMove: _onCameraMove,
+                          onCameraIdle: _onCameraIdle,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _phoneController,
-                            keyboardType: TextInputType.phone,
-                            decoration: InputDecoration(
-                              labelText: 'Telepon',
-                              prefixIcon: const Icon(Icons.phone_outlined),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
 
-                    // Address Field (Auto updated by Google Maps)
-                    TextFormField(
-                      controller: _addressController,
-                      maxLines: 2,
-                      decoration: InputDecoration(
-                        labelText: 'Alamat Toko *',
-                        hintText: 'Contoh: Jl. Malioboro No. 10, Yogyakarta',
-                        prefixIcon: const Icon(Icons.location_on_outlined),
-                        errorText: _addressError,
-                        suffixIcon: _isLoadingAddress
-                            ? const Padding(
-                                padding: EdgeInsets.all(12.0),
-                                child: SizedBox(
-                                  height: 16,
-                                  width: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                ),
-                              )
-                            : null,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      onChanged: (_) {
-                        if (_addressError != null) {
-                          setState(() => _addressError = null);
-                        }
-                      },
-                      validator: (v) => v == null || v.trim().isEmpty
-                          ? 'Alamat toko wajib diisi'
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-
-                    TextFormField(
-                      controller: _notesController,
-                      decoration: InputDecoration(
-                        labelText: 'Catatan Toko (Opsional)',
-                        hintText:
-                            'Contoh: Dekat pertigaan, langganan rokok linting',
-                        prefixIcon: const Icon(Icons.note_alt_outlined),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // ── FOTO TOKO ─────────────────────────────────────────────
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.blue.shade50.withAlpha(180),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.blue.shade200),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.store_rounded, color: Colors.blue.shade800, size: 20),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Foto Toko',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.blue.shade900,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Colors.blue.shade100,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  'Opsional',
-                                  style: TextStyle(fontSize: 10, color: Colors.blue.shade800),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Foto toko ditampilkan ke sales agar mudah dikenali saat kunjungan.',
-                            style: TextStyle(fontSize: 11, color: Colors.blue.shade700),
-                          ),
-                          const SizedBox(height: 10),
-                          // Preview
-                          if (_storeImageFile != null)
-                            Stack(
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: Image.file(
-                                    _storeImageFile!,
-                                    height: 180,
-                                    width: double.infinity,
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 6,
-                                  right: 6,
-                                  child: GestureDetector(
-                                    onTap: () => setState(() => _storeImageFile = null),
-                                    child: Container(
-                                      decoration: const BoxDecoration(
-                                        color: Colors.black54,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      padding: const EdgeInsets.all(4),
-                                      child: const Icon(Icons.close, color: Colors.white, size: 16),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            )
-                          else if (_existingPhotoUrl != null)
-                            Stack(
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: Image.network(
-                                    _existingPhotoUrl!,
-                                    height: 180,
-                                    width: double.infinity,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (ctx, obj, e) => Container(
-                                      height: 180,
-                                      decoration: BoxDecoration(
-                                        color: Colors.grey.shade200,
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: const Center(child: Icon(Icons.broken_image_rounded, size: 48)),
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 6,
-                                  right: 6,
-                                  child: GestureDetector(
-                                    onTap: () => setState(() => _existingPhotoUrl = null),
-                                    child: Container(
-                                      decoration: const BoxDecoration(
-                                        color: Colors.black54,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      padding: const EdgeInsets.all(4),
-                                      child: const Icon(Icons.close, color: Colors.white, size: 16),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            )
-                          else
-                            GestureDetector(
-                              onTap: _showImageSourceSheet,
-                              child: Container(
-                                height: 120,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: Colors.blue.shade300,
-                                    width: 1.5,
-                                    style: BorderStyle.solid,
-                                  ),
-                                ),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(Icons.add_a_photo_rounded, size: 36, color: Colors.blue.shade400),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      'Ketuk untuk tambah foto toko',
-                                      style: TextStyle(color: Colors.blue.shade600, fontSize: 13),
+                        // Pin terpusat: ujung pin menempel tepat di tengah peta,
+                        // sehingga menggeser peta = menggeser pin.
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: Align(
+                              alignment: Alignment.center,
+                              child: Transform.translate(
+                                offset: const Offset(0, -21),
+                                child: const Icon(
+                                  Icons.location_on,
+                                  size: 42,
+                                  color: Color(0xFFD32F2F),
+                                  shadows: [
+                                    Shadow(
+                                      color: Colors.black38,
+                                      blurRadius: 6,
                                     ),
                                   ],
                                 ),
                               ),
                             ),
-                          if (_storeImageFile != null || _existingPhotoUrl != null) ...[
-                            const SizedBox(height: 8),
-                            OutlinedButton.icon(
-                              icon: const Icon(Icons.edit_rounded, size: 16),
-                              label: const Text('Ganti Foto'),
-                              onPressed: _showImageSourceSheet,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.blue.shade800,
-                                side: BorderSide(color: Colors.blue.shade300),
+                          ),
+                        ),
+
+                        // Map instruction badge
+                        Positioned(
+                          bottom: 8,
+                          left: 12,
+                          child: AntdBox(
+                            style: AntdBoxStyle(
+                              color: Colors.black.withValues(alpha: 0.65),
+                              radius: BorderRadius.circular(16),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
                               ),
                             ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.pan_tool_alt,
+                                  size: 14,
+                                  color: Colors.amber,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Geser peta untuk atur titik toko',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
 
-                    // ── PENUGASAN SALES & PENJADWALAN KUNJUNGAN ─────────────
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.brown.shade50.withAlpha(150),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.brown.shade200),
+                        // Search Address in Map
+                        Positioned(
+                          top: 10,
+                          left: 10,
+                          right: 10,
+                          child: Column(
+                            children: [
+                              AntdBox(
+                                style: AntdBoxStyle(
+                                  color: Colors.white,
+                                  radius: BorderRadius.circular(10),
+                                  shadows: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.15,
+                                      ),
+                                      blurRadius: 6,
+                                    ),
+                                  ],
+                                ),
+                                child: AntdInput(
+                                  controller: _searchController,
+                                  placeholder: const Text(
+                                    'Cari tempat / jalan di Google Maps...',
+                                  ),
+                                  prefix: const Padding(
+                                    padding: EdgeInsets.only(left: 10),
+                                    child: AntdIcon(
+                                      icon: AntdIcons.search,
+                                      style: AntdIconStyle(
+                                        size: 18,
+                                        color: Colors.brown,
+                                      ),
+                                    ),
+                                  ),
+                                  onChange: (v) => _onSearchChanged(v ?? ''),
+                                  onClear: () {
+                                    _searchController.clear();
+                                    setState(() => _searchResults = []);
+                                  },
+                                  style: AntdInputStyle(
+                                    textStyle: const TextStyle(fontSize: 12),
+                                    bodyStyle: const AntdBoxStyle(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 10,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (_isSearching)
+                                AntdBox(
+                                  style: AntdBoxStyle(
+                                    color: Colors.white,
+                                    margin: const EdgeInsets.only(top: 2),
+                                    padding: const EdgeInsets.all(8),
+                                  ),
+                                  child: const Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      AntdLoading(size: 12, circular: true),
+                                      SizedBox(width: 8),
+                                      Text(
+                                        'Mencari di Google Maps...',
+                                        style: TextStyle(fontSize: 11),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              if (_searchError != null)
+                                AntdBox(
+                                  style: AntdBoxStyle(
+                                    color: Colors.white,
+                                    margin: const EdgeInsets.only(top: 2),
+                                    padding: const EdgeInsets.all(8),
+                                  ),
+                                  child: Text(
+                                    _searchError!,
+                                    style: const TextStyle(
+                                      color: Colors.red,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              if (_searchResults.isNotEmpty)
+                                AntdBox(
+                                  style: AntdBoxStyle(
+                                    color: Colors.white,
+                                    margin: const EdgeInsets.only(top: 2),
+                                    constraints: const BoxConstraints(
+                                      maxHeight: 160,
+                                    ),
+                                    radius: BorderRadius.circular(8),
+                                    shadows: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.15,
+                                        ),
+                                        blurRadius: 6,
+                                      ),
+                                    ],
+                                  ),
+                                  child: ListView.separated(
+                                    shrinkWrap: true,
+                                    padding: EdgeInsets.zero,
+                                    itemCount: _searchResults.length,
+                                    separatorBuilder: (_, _) =>
+                                        const AntdDivider(),
+                                    itemBuilder: (context, index) {
+                                      final item = _searchResults[index];
+                                      return AntdBox(
+                                        style: const AntdBoxStyle(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 10,
+                                          ),
+                                        ),
+                                        onTap: () => _selectSearchResult(item),
+                                        child: Row(
+                                          children: [
+                                            const AntdIcon(
+                                              icon: AntdIcons.location,
+                                              style: AntdIconStyle(
+                                                size: 16,
+                                                color: Colors.brown,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                item.formattedAddress,
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // FORM FIELDS SECTION
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
                       ),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          TextFormField(
+                            controller: _nameController,
+                            decoration: InputDecoration(
+                              labelText: 'Nama Toko *',
+                              prefixIcon: const Icon(Icons.storefront),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            validator: (v) => v == null || v.trim().isEmpty
+                                ? 'Nama toko wajib diisi'
+                                : null,
+                          ),
+                          const SizedBox(height: 12),
+
                           Row(
                             children: [
-                              Icon(
-                                Icons.assignment_ind_rounded,
-                                color: Colors.brown.shade800,
-                                size: 20,
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _ownerController,
+                                  decoration: InputDecoration(
+                                    labelText: 'Nama Pemilik',
+                                    prefixIcon: const Icon(Icons.person_outline),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                  ),
+                                ),
                               ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Penugasan Sales & Jadwal',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.brown.shade900,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _phoneController,
+                                  keyboardType: TextInputType.phone,
+                                  decoration: InputDecoration(
+                                    labelText: 'Telepon',
+                                    prefixIcon: const Icon(Icons.phone_outlined),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 12),
-                          // Dropdown Pilih Sales Rep
-                          _isLoadingSales
-                              ? const Center(
-                                  child: Padding(
-                                    padding: EdgeInsets.all(8.0),
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
+
+                          // Address Field (Auto updated by Google Maps)
+                          TextFormField(
+                            controller: _addressController,
+                            maxLines: 2,
+                            decoration: InputDecoration(
+                              labelText: 'Alamat Toko *',
+                              hintText:
+                                  'Contoh: Jl. Malioboro No. 10, Yogyakarta',
+                              prefixIcon: const Icon(Icons.location_on_outlined),
+                              errorText: _addressError,
+                              suffixIcon: _isLoadingAddress
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(12.0),
+                                      child: AntdLoading(
+                                        size: 16,
+                                        circular: true,
+                                      ),
+                                    )
+                                  : null,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onChanged: (_) {
+                              if (_addressError != null) {
+                                setState(() => _addressError = null);
+                              }
+                            },
+                            validator: (v) => v == null || v.trim().isEmpty
+                                ? 'Alamat toko wajib diisi'
+                                : null,
+                          ),
+                          const SizedBox(height: 12),
+
+                          TextFormField(
+                            controller: _notesController,
+                            decoration: InputDecoration(
+                              labelText: 'Catatan Toko (Opsional)',
+                              hintText:
+                                  'Contoh: Dekat pertigaan, langganan rokok linting',
+                              prefixIcon: const Icon(Icons.note_alt_outlined),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+
+                          // ── FOTO TOKO ─────────────────────────────────────────────
+                          AntdBox(
+                            style: AntdBoxStyle(
+                              color: Colors.blue.shade50.withAlpha(180),
+                              radius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.blue.shade200),
+                              padding: const EdgeInsets.all(14),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.store_rounded,
+                                      color: Colors.blue.shade800,
+                                      size: 20,
                                     ),
-                                  ),
-                                )
-                              : DropdownButtonFormField<int?>(
-                                  value: _selectedSalesId,
-                                  decoration: InputDecoration(
-                                    labelText: 'Tugaskan ke Sales (Opsional)',
-                                    prefixIcon: const Icon(
-                                      Icons.person_pin_circle_outlined,
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Foto Toko',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.blue.shade900,
+                                      ),
                                     ),
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    filled: true,
-                                    fillColor: Colors.white,
-                                    isDense: true,
-                                  ),
-                                  hint: const Text('-- Pilih Sales Rep --'),
-                                  isExpanded: true,
-                                  items: [
-                                    const DropdownMenuItem<int?>(
-                                      value: null,
-                                      child: Text('Tidak ditugaskan (Bebas)'),
-                                    ),
-                                    ..._salesUsers.map(
-                                      (u) => DropdownMenuItem<int?>(
-                                        value: u['id'] as int?,
-                                        child: Text(
-                                          '${u['name']} (${u['email'] ?? "-"})',
+                                    const SizedBox(width: 6),
+                                    AntdTag(
+                                      round: true,
+                                      child: Text(
+                                        'Opsional',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: Colors.blue.shade800,
                                         ),
                                       ),
                                     ),
                                   ],
-                                  onChanged: (val) {
-                                    setState(() {
-                                      _selectedSalesId = val;
-                                    });
-                                  },
                                 ),
-
-                          // Jika Sales dipilih, tampilkan opsi penjadwalan & frekuensi daily
-                          if (_selectedSalesId != null) ...[
-                            const SizedBox(height: 12),
-                            // Tanggal Kunjungan Awal
-                            InkWell(
-                              onTap: _pickScheduledDate,
-                              borderRadius: BorderRadius.circular(10),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: Colors.grey.shade400,
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Foto toko ditampilkan ke sales agar mudah dikenali saat kunjungan.',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.blue.shade700,
                                   ),
                                 ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.calendar_month_rounded,
-                                      color: Colors.brown.shade700,
-                                      size: 18,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Tanggal Mulai Kunjungan',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            color: Colors.grey.shade600,
+                                const SizedBox(height: 10),
+                                // Preview
+                                if (_storeImageFile != null)
+                                  Stack(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Image.file(
+                                          _storeImageFile!,
+                                          height: 180,
+                                          width: double.infinity,
+                                          fit: BoxFit.cover,
+                                        ),
+                                      ),
+                                      Positioned(
+                                        top: 6,
+                                        right: 6,
+                                        child: AntdBox(
+                                          style: AntdBoxStyle(
+                                            color: Colors.black54,
+                                            size: 24,
+                                            alignment: Alignment.center,
+                                            radius: BorderRadius.circular(12),
+                                          ),
+                                          onTap: () => setState(
+                                            () => _storeImageFile = null,
+                                          ),
+                                          child: const AntdIcon(
+                                            icon: AntdIcons.close,
+                                            style: AntdIconStyle(
+                                              color: Colors.white,
+                                              size: 16,
+                                            ),
                                           ),
                                         ),
+                                      ),
+                                    ],
+                                  )
+                                else if (_existingPhotoUrl != null)
+                                  Stack(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Image.network(
+                                          _existingPhotoUrl!,
+                                          height: 180,
+                                          width: double.infinity,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (ctx, obj, e) =>
+                                              Container(
+                                                height: 180,
+                                                decoration: BoxDecoration(
+                                                  color: Colors.grey.shade200,
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                                child: const Center(
+                                                  child: Icon(
+                                                    Icons.broken_image_rounded,
+                                                    size: 48,
+                                                  ),
+                                                ),
+                                              ),
+                                        ),
+                                      ),
+                                      Positioned(
+                                        top: 6,
+                                        right: 6,
+                                        child: AntdBox(
+                                          style: AntdBoxStyle(
+                                            color: Colors.black54,
+                                            size: 24,
+                                            alignment: Alignment.center,
+                                            radius: BorderRadius.circular(12),
+                                          ),
+                                          onTap: () => setState(
+                                            () => _existingPhotoUrl = null,
+                                          ),
+                                          child: const AntdIcon(
+                                            icon: AntdIcons.close,
+                                            style: AntdIconStyle(
+                                              color: Colors.white,
+                                              size: 16,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                else
+                                  AntdBox(
+                                    style: AntdBoxStyle(
+                                      height: 120,
+                                      color: Colors.white,
+                                      radius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: Colors.blue.shade300,
+                                        width: 1.5,
+                                        style: BorderStyle.solid,
+                                      ),
+                                    ),
+                                    onTap: _showImageSourceSheet,
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          Icons.add_a_photo_rounded,
+                                          size: 36,
+                                          color: Colors.blue.shade400,
+                                        ),
+                                        const SizedBox(height: 6),
                                         Text(
-                                          '${_scheduledDate.day}/${_scheduledDate.month}/${_scheduledDate.year}',
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
+                                          'Ketuk untuk tambah foto toko',
+                                          style: TextStyle(
+                                            color: Colors.blue.shade600,
                                             fontSize: 13,
                                           ),
                                         ),
                                       ],
                                     ),
-                                    const Spacer(),
-                                    Icon(
-                                      Icons.edit_calendar_rounded,
-                                      color: Colors.brown.shade600,
-                                      size: 18,
+                                  ),
+                                if (_storeImageFile != null ||
+                                    _existingPhotoUrl != null) ...[
+                                  const SizedBox(height: 8),
+                                  AntdButton(
+                                    fill: AntdButtonFill.outline,
+                                    color: AntdColor.primary,
+                                    icon: const AntdIcon(
+                                      child: Icon(Icons.edit_rounded, size: 16),
                                     ),
-                                  ],
-                                ),
-                              ),
+                                    onTap: _showImageSourceSheet,
+                                    child: const Text('Ganti Foto'),
+                                  ),
+                                ],
+                              ],
                             ),
-                            const SizedBox(height: 10),
-                            // CHECKBOX FREKUENSI DAILY (HARIAN)
-                            Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: _isDaily
-                                      ? Colors.green.shade400
-                                      : Colors.grey.shade300,
-                                  width: _isDaily ? 1.5 : 1,
-                                ),
-                              ),
-                              child: CheckboxListTile(
-                                value: _isDaily,
-                                activeColor: Colors.brown.shade800,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                dense: true,
-                                title: Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    const Text(
-                                      'Jadwal Kunjungan Harian (Daily)',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.green.shade50,
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(
-                                          color: Colors.green.shade300,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        'Rutin',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: Colors.green.shade800,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                subtitle: const Text(
-                                  'Cukup centang ini, toko otomatis dijadwalkan setiap hari untuk sales yang dipilih.',
-                                  style: TextStyle(fontSize: 11),
-                                ),
-                                onChanged: (val) {
-                                  setState(() => _isDaily = val ?? false);
-                                },
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
+                          ),
+                          const SizedBox(height: 16),
 
-                    // Save Button
-                    ElevatedButton.icon(
-                      icon: const Icon(Icons.save),
-                      label: _isSaving
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Text(
+                          // ── PENUGASAN SALES & PENJADWALAN KUNJUNGAN ─────────────
+                          AntdBox(
+                            style: AntdBoxStyle(
+                              color: Colors.brown.shade50.withAlpha(150),
+                              radius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.brown.shade200),
+                              padding: const EdgeInsets.all(14),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.assignment_ind_rounded,
+                                      color: Colors.brown.shade800,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Penugasan Sales & Jadwal',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.brown.shade900,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                // Pilih Sales Rep
+                                _isLoadingSales
+                                    ? const Center(
+                                        child: Padding(
+                                          padding: EdgeInsets.all(8.0),
+                                          child: AntdLoading(
+                                            size: 20,
+                                            circular: true,
+                                          ),
+                                        ),
+                                      )
+                                    : Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Tugaskan ke Sales (Opsional)',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.brown.shade700,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          AntdBox(
+                                            style: AntdBoxStyle(
+                                              color: Colors.white,
+                                              radius: BorderRadius.circular(10),
+                                              border: Border.all(
+                                                color: Colors.grey.shade400,
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 12,
+                                                    vertical: 12,
+                                                  ),
+                                            ),
+                                            onTap: () {
+                                              AntdActionSheet.show(
+                                                [
+                                                  AntdSheetAction(
+                                                    title: const Text(
+                                                      'Tidak ditugaskan (Bebas)',
+                                                    ),
+                                                    onTap: (_) => setState(
+                                                      () =>
+                                                          _selectedSalesId = null,
+                                                    ),
+                                                  ),
+                                                  ..._salesUsers.map(
+                                                    (u) => AntdSheetAction(
+                                                      title: Text(
+                                                        '${u['name']} (${u['email'] ?? "-"})',
+                                                      ),
+                                                      onTap: (_) => setState(
+                                                        () => _selectedSalesId =
+                                                            u['id'] as int?,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                                cancelText: const Text('Batal'),
+                                              );
+                                            },
+                                            child: Row(
+                                              children: [
+                                                const AntdIcon(
+                                                  icon: AntdIcons.user,
+                                                  style: AntdIconStyle(
+                                                    color: Colors.brown,
+                                                    size: 18,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    _selectedSalesLabel(),
+                                                    style: const TextStyle(
+                                                      fontSize: 13,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const AntdIcon(
+                                                  icon: AntdIcons.down,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+
+                                // Jika Sales dipilih, tampilkan opsi penjadwalan & frekuensi daily
+                                if (_selectedSalesId != null) ...[
+                                  const SizedBox(height: 12),
+                                  // Tanggal Kunjungan Awal
+                                  AntdBox(
+                                    style: AntdBoxStyle(
+                                      color: Colors.white,
+                                      radius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: Colors.grey.shade400,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 10,
+                                      ),
+                                    ),
+                                    onTap: _pickScheduledDate,
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.calendar_month_rounded,
+                                          color: Colors.brown.shade700,
+                                          size: 18,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Tanggal Mulai Kunjungan',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                color: Colors.grey.shade600,
+                                              ),
+                                            ),
+                                            Text(
+                                              '${_scheduledDate.day}/${_scheduledDate.month}/${_scheduledDate.year}',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const Spacer(),
+                                        Icon(
+                                          Icons.edit_calendar_rounded,
+                                          color: Colors.brown.shade600,
+                                          size: 18,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  // CHECKBOX FREKUENSI DAILY (HARIAN)
+                                  AntdBox(
+                                    style: AntdBoxStyle(
+                                      color: Colors.white,
+                                      radius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: _isDaily
+                                            ? Colors.green.shade400
+                                            : Colors.grey.shade300,
+                                        width: _isDaily ? 1.5 : 1,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 10,
+                                      ),
+                                    ),
+                                    child: AntdCheckbox(
+                                      value: _isDaily,
+                                      onChange: (val) => setState(
+                                        () => _isDaily = val == true,
+                                      ),
+                                      extra: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Wrap(
+                                            spacing: 6,
+                                            runSpacing: 4,
+                                            crossAxisAlignment:
+                                                WrapCrossAlignment.center,
+                                            children: [
+                                              const Text(
+                                                'Jadwal Kunjungan Harian (Daily)',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 13,
+                                                ),
+                                              ),
+                                              AntdTag(
+                                                color: AntdColor.success,
+                                                fill: AntdTagFill.outline,
+                                                round: true,
+                                                child: Text(
+                                                  'Rutin',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    color: Colors.green.shade800,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 4),
+                                          const Text(
+                                            'Cukup centang ini, toko otomatis dijadwalkan setiap hari untuk sales yang dipilih.',
+                                            style: TextStyle(fontSize: 11),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+
+                          // Save Button
+                          AntdButton(
+                            block: true,
+                            color: AntdColor.primary,
+                            loading: _isSaving,
+                            icon: const AntdIcon(child: Icon(Icons.save)),
+                            onTap: _isSaving ? null : _saveStore,
+                            child: const Text(
                               'SIMPAN LOKASI TOKO',
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.brown.shade900,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
                       ),
-                      onPressed: _isSaving ? null : _saveStore,
                     ),
-                    const SizedBox(height: 16),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

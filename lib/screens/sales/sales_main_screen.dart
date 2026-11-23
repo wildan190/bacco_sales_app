@@ -1,11 +1,13 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:antd_flutter_mobile/index.dart';
 import 'package:provider/provider.dart';
 
 import 'order_history_screen.dart';
 import 'sales_inventory_screen.dart';
 import 'sales_kpi_screen.dart';
 import 'store_list_screen.dart';
+import '../../config/antd_app_theme.dart';
 import '../../services/offline_sync_service.dart';
 import '../../widgets/keep_alive_page.dart';
 
@@ -48,9 +50,12 @@ class _SalesMainScreenState extends State<SalesMainScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final token = AntdTheme.ofToken(context);
+
     return Scaffold(
+      backgroundColor: token.colorBgLayout,
       body: SafeArea(
-        top: false,
+        top: true,
         child: Column(
           children: [
             Consumer<OfflineSyncService>(
@@ -110,7 +115,7 @@ class _SalesMainScreenState extends State<SalesMainScreen> {
 
                 Color bgColor = Colors.orange.shade800;
                 IconData icon = Icons.wifi_off_rounded;
-                String text = 'Modus Offline - Ada ${syncService.pendingCount} data pending';
+                String text = 'Modus Offline - ${syncService.pendingCount} data tersimpan di HP';
 
                 if (syncService.isSyncing) {
                   bgColor = Colors.blue.shade800;
@@ -120,10 +125,14 @@ class _SalesMainScreenState extends State<SalesMainScreen> {
                   bgColor = Colors.deepOrange.shade800;
                   icon = Icons.wifi_off_rounded;
                   text = 'Modus Offline (Area Tanpa Sinyal) - ${syncService.pendingCount} data tersimpan di HP';
+                } else if (syncService.syncMessage != null && syncService.syncMessage!.isNotEmpty) {
+                  bgColor = Colors.green.shade800;
+                  icon = Icons.check_circle_rounded;
+                  text = syncService.syncMessage!;
                 } else if (syncService.pendingCount > 0) {
                   bgColor = Colors.amber.shade900;
                   icon = Icons.cloud_upload_rounded;
-                  text = 'Tersambung Internet - Menyingkronkan ${syncService.pendingCount} data...';
+                  text = 'Tersambung Internet - Menyingkronkan ${syncService.pendingCount} data otomatis...';
                 }
 
                 return Container(
@@ -169,25 +178,6 @@ class _SalesMainScreenState extends State<SalesMainScreen> {
                           ],
                         ),
                       ),
-                      if (syncService.pendingCount > 0 && !syncService.isSyncing)
-                        GestureDetector(
-                          onTap: () => syncService.syncPendingData(),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.25),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Text(
-                              'Sync',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ),
                     ],
                   ),
                 );
@@ -205,30 +195,29 @@ class _SalesMainScreenState extends State<SalesMainScreen> {
       ),
       bottomNavigationBar: ValueListenableBuilder<int>(
         valueListenable: _currentIndex,
-        builder: (context, currentIndex, child) => BottomNavigationBar(
-          currentIndex: currentIndex,
-          type: BottomNavigationBarType.fixed,
-          selectedItemColor: Colors.brown.shade800,
-          unselectedItemColor: Colors.grey.shade600,
-          selectedFontSize: 10,
-          unselectedFontSize: 9,
-          onTap: _selectTab,
+        builder: (context, currentIndex, child) => AntdTabBar(
+          activeIndex: currentIndex,
+          onChange: _selectTab,
+          safeArea: AntdPosition.bottom,
+          style: const AntdTabBarStyle(
+            bodyStyle: AntdBoxStyle(color: BaccoColors.surface),
+          ),
           items: const [
-            BottomNavigationBarItem(
+            AntdTabBarItem(
               icon: Icon(Icons.insights_rounded),
-              label: 'Target KPI',
+              title: Text('Target KPI'),
             ),
-            BottomNavigationBarItem(
+            AntdTabBarItem(
               icon: Icon(Icons.storefront_rounded),
-              label: 'Rute Toko',
+              title: Text('Rute Toko'),
             ),
-            BottomNavigationBarItem(
+            AntdTabBarItem(
               icon: Icon(Icons.inventory_2_rounded),
-              label: 'Stok Bawaan',
+              title: Text('Stok Bawaan'),
             ),
-            BottomNavigationBarItem(
+            AntdTabBarItem(
               icon: Icon(Icons.history_rounded),
-              label: 'Riwayat',
+              title: Text('Riwayat'),
             ),
           ],
         ),

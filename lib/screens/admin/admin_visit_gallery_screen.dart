@@ -1,11 +1,12 @@
+import 'package:antd_flutter_mobile/index.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../config/antd_app_theme.dart';
 import '../../models/visit.dart';
 import '../../providers/store_provider.dart';
 import '../../services/api_service.dart';
-import '../../widgets/text_editing_controller_scope.dart';
 
 class AdminVisitGalleryScreen extends StatefulWidget {
   const AdminVisitGalleryScreen({super.key});
@@ -15,7 +16,7 @@ class AdminVisitGalleryScreen extends StatefulWidget {
 }
 
 class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
-  final TextEditingController _searchController = TextEditingController();
+  final AntdInputController _searchController = AntdInputController();
   final ScrollController _scrollController = ScrollController();
   DateTime? _selectedDate;
   bool _onlyWithPhotos = false;
@@ -74,19 +75,19 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
 
   Future<void> _showServerConfigDialog() async {
     final apiService = ApiService();
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => TextEditingControllerScope(
-        initialValues: [apiService.baseUrl],
-        builder: (ctx, controllers) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.dns_rounded, color: Colors.brown),
-              SizedBox(width: 8),
-              Text('Server API & Media'),
-            ],
-          ),
-          content: Column(
+    final urlController = AntdInputController()..text = apiService.baseUrl;
+    try {
+      await AntdDialog(
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AntdIcon(icon: AntdIcons.set, style: AntdIconStyle(color: Colors.brown)),
+            SizedBox(width: 8),
+            Text('Server API & Media'),
+          ],
+        ),
+        builder: (close, _) {
+          return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -95,20 +96,24 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                 style: TextStyle(fontSize: 12, color: Colors.black87),
               ),
               const SizedBox(height: 12),
-              TextField(
-                controller: controllers[0],
-                decoration: const InputDecoration(
-                  labelText: 'Base URL API',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+              AntdInput(
+                controller: urlController,
+                placeholder: const Text('Base URL API'),
+                style: AntdInputStyle(
+                  bodyStyle: AntdBoxStyle(
+                    color: Colors.grey.shade100,
+                    radius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey.shade300),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
+              AntdBox(
+                style: AntdBoxStyle(
+                  padding: const EdgeInsets.all(8),
                   color: Colors.amber.shade50,
-                  borderRadius: BorderRadius.circular(8),
+                  radius: BorderRadius.circular(8),
                   border: Border.all(color: Colors.amber.shade200),
                 ),
                 child: const Text(
@@ -120,35 +125,44 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                   style: TextStyle(fontSize: 11, color: Colors.brown),
                 ),
               ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Tutup'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.brown.shade800,
-                foregroundColor: Colors.white,
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: AntdButton(
+                      fill: AntdButtonFill.none,
+                      onTap: () => close(),
+                      child: const Text('Tutup'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: AntdButton(
+                      fill: AntdButtonFill.solid,
+                      onTap: () async {
+                        final url = urlController.text.trim();
+                        await apiService.setBaseUrl(url);
+                        if (mounted) {
+                          close();
+                          _loadVisits(forceRefresh: true);
+                          AntdToast.show(
+                            'Server URL diubah ke: $url',
+                            position: AntdToastPosition.bottom,
+                          );
+                        }
+                      },
+                      child: const Text('Simpan & Refresh'),
+                    ),
+                  ),
+                ],
               ),
-              onPressed: () async {
-                final url = controllers[0].text.trim();
-                await apiService.setBaseUrl(url);
-                if (mounted) {
-                  Navigator.pop(ctx);
-                  _loadVisits(forceRefresh: true);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Server URL diubah ke: $url')),
-                  );
-                }
-              },
-              child: const Text('Simpan & Refresh'),
-            ),
-          ],
-        ),
-      ),
-    );
+            ],
+          );
+        },
+      ).open<void>();
+    } finally {
+      urlController.dispose();
+    }
   }
 
   Future<void> _pickDate() async {
@@ -192,290 +206,308 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Tidak dapat membuka Google Maps untuk koordinat ($lat, $lng)')),
+        AntdToast.show(
+          'Tidak dapat membuka Google Maps untuk koordinat ($lat, $lng)',
+          position: AntdToastPosition.bottom,
         );
       }
     }
   }
 
   void _showPhotoDetailDialog(StoreVisit visit) {
-    showDialog(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            color: Colors.black,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+    AntdDialog(
+      type: AntdDialogType.normal,
+      style: const AntdDialogStyle(
+        bodyStyle: AntdBoxStyle(
+          color: Colors.black,
+          radius: BorderRadius.all(Radius.circular(20)),
+          padding: EdgeInsets.zero,
+          width: 0.9,
+          layoutModes: [AntdBoxLayoutMode.factorWidth],
+        ),
+        contentStyle: AntdBoxStyle(padding: EdgeInsets.zero, alignment: Alignment.center),
+      ),
+      builder: (close, _) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Header with close button
+          AntdBox(
+            style: const AntdBoxStyle(
+              color: Colors.black54,
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Header with close button
-                Container(
-                  color: Colors.black54,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          visit.storeName ?? 'Detail Foto Kunjungan',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded, color: Colors.white),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
+                Expanded(
+                  child: Text(
+                    visit.storeName ?? 'Detail Foto Kunjungan',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-
-                // Interactive zoomable image
-                Flexible(
-                  child: InteractiveViewer(
-                    minScale: 0.8,
-                    maxScale: 4.0,
-                    child: visit.resolvedPhotoUrl != null
-                        ? Image.network(
-                            visit.resolvedPhotoUrl!,
-                            fit: BoxFit.contain,
-                            loadingBuilder: (context, child, progress) {
-                              if (progress == null) return child;
-                              return const Center(
-                                child: Padding(
-                                  padding: EdgeInsets.all(40),
-                                  child: CircularProgressIndicator(color: Colors.white),
-                                ),
-                              );
-                            },
-                            errorBuilder: (context, error, stackTrace) => Container(
-                              height: 250,
-                              color: Colors.grey.shade900,
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(Icons.broken_image_rounded, color: Colors.white54, size: 48),
-                                  const SizedBox(height: 8),
-                                  const Text(
-                                    'Gagal memuat gambar',
-                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    visit.resolvedPhotoUrl ?? '',
-                                    style: const TextStyle(color: Colors.white38, fontSize: 10),
-                                    textAlign: TextAlign.center,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                        : Container(
-                            height: 250,
-                            color: Colors.grey.shade900,
-                            child: const Center(
-                              child: Text(
-                                'Tidak ada foto pada kunjungan ini',
-                                style: TextStyle(color: Colors.white70),
-                              ),
-                            ),
-                          ),
-                  ),
-                ),
-
-                // Details at bottom
-                Container(
-                  color: Colors.grey.shade900,
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.storefront_rounded, color: Colors.amber, size: 18),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              visit.storeName ?? 'Toko #${visit.storeId}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (visit.storeAddress != null) ...[
-                        const SizedBox(height: 4),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Icon(Icons.location_on_outlined, color: Colors.white54, size: 16),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                visit.storeAddress!,
-                                style: const TextStyle(color: Colors.white70, fontSize: 13),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      const Divider(color: Colors.white24, height: 16),
-                      Row(
-                        children: [
-                          const Icon(Icons.person_pin_rounded, color: Colors.amber, size: 18),
-                          const SizedBox(width: 8),
-                          Text(
-                            visit.salesName != null
-                                ? 'Sales: ${visit.salesName}'
-                                : 'Sales ID: ${visit.userId}',
-                            style: const TextStyle(color: Colors.white, fontSize: 13),
-                          ),
-                          const Spacer(),
-                          const Icon(Icons.access_time_rounded, color: Colors.white54, size: 16),
-                          const SizedBox(width: 6),
-                          Text(
-                            visit.formattedDateTime,
-                            style: const TextStyle(color: Colors.white70, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                      if (visit.notes != null && visit.notes!.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            'Catatan: "${visit.notes}"',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontStyle: FontStyle.italic,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ],
-                      if (visit.hasCoordinates) ...[
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.amber,
-                              side: const BorderSide(color: Colors.amber),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
-                            icon: const Icon(Icons.map_rounded, size: 16),
-                            label: const Text('Buka Lokasi di Google Maps'),
-                            onPressed: () {
-                              _openLocationInMaps(
-                                visit.latitude!,
-                                visit.longitude!,
-                                visit.storeName ?? 'Toko',
-                              );
-                            },
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                AntdIcon(
+                  icon: AntdIcons.close,
+                  style: const AntdIconStyle(color: Colors.white),
+                  onTap: () => close(),
                 ),
               ],
             ),
           ),
-        ),
+
+          // Interactive zoomable image
+          Flexible(
+            child: InteractiveViewer(
+              minScale: 0.8,
+              maxScale: 4.0,
+              child: visit.resolvedPhotoUrl != null
+                  ? Image.network(
+                      visit.resolvedPhotoUrl!,
+                      fit: BoxFit.contain,
+                      loadingBuilder: (context, child, progress) {
+                        if (progress == null) return child;
+                        return const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(40),
+                            child: AntdLoading(
+                              circular: true,
+                              style: AntdLoadingStyle(color: Colors.white),
+                            ),
+                          ),
+                        );
+                      },
+                      errorBuilder: (context, error, stackTrace) => Container(
+                        height: 250,
+                        color: Colors.grey.shade900,
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.broken_image_rounded, color: Colors.white54, size: 48),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Gagal memuat gambar',
+                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              visit.resolvedPhotoUrl ?? '',
+                              style: const TextStyle(color: Colors.white38, fontSize: 10),
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : Container(
+                      height: 250,
+                      color: Colors.grey.shade900,
+                      child: const Center(
+                        child: Text(
+                          'Tidak ada foto pada kunjungan ini',
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+
+          // Details at bottom
+          AntdBox(
+            style: const AntdBoxStyle(color: Colors.black, padding: EdgeInsets.all(16)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.storefront_rounded, color: Colors.amber, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        visit.storeName ?? 'Toko #${visit.storeId}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (visit.storeAddress != null) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.location_on_outlined, color: Colors.white54, size: 16),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          visit.storeAddress!,
+                          style: const TextStyle(color: Colors.white70, fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const Divider(color: Colors.white24, height: 16),
+                Row(
+                  children: [
+                    const Icon(Icons.person_pin_rounded, color: Colors.amber, size: 18),
+                    const SizedBox(width: 8),
+                    Text(
+                      visit.salesName != null
+                          ? 'Sales: ${visit.salesName}'
+                          : 'Sales ID: ${visit.userId}',
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                    ),
+                    const Spacer(),
+                    const Icon(Icons.access_time_rounded, color: Colors.white54, size: 16),
+                    const SizedBox(width: 6),
+                    Text(
+                      visit.formattedDateTime,
+                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                  ],
+                ),
+                if (visit.notes != null && visit.notes!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  AntdBox(
+                    style: AntdBoxStyle(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      color: Colors.white.withValues(alpha: 0.08),
+                      radius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Catatan: "${visit.notes}"',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontStyle: FontStyle.italic,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+                if (visit.hasCoordinates) ...[
+                  const SizedBox(height: 10),
+                  AntdButton(
+                    block: true,
+                    fill: AntdButtonFill.outline,
+                    icon: const AntdIcon(icon: AntdIcons.location),
+                    style: const AntdButtonStyle(
+                      buttonStyle: AntdBoxStyle(
+                        radius: BorderRadius.all(Radius.circular(8)),
+                        textStyle: TextStyle(color: Colors.amber, fontWeight: FontWeight.w600),
+                        border: Border.fromBorderSide(BorderSide(color: Colors.amber)),
+                      ),
+                      iconStyle: AntdIconStyle(color: Colors.amber, size: 16),
+                    ),
+                    onTap: () {
+                      _openLocationInMaps(
+                        visit.latitude!,
+                        visit.longitude!,
+                        visit.storeName ?? 'Toko',
+                      );
+                    },
+                    child: const Text('Buka Lokasi di Google Maps'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
-    );
+    ).open<void>();
   }
 
   @override
   Widget build(BuildContext context) {
+    final token = AntdTheme.ofToken(context);
+
     return Scaffold(
-      backgroundColor: Colors.grey.shade100,
-      appBar: AppBar(
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Foto Kunjungan Sales',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-            Text(
-              'Monitoring dokumentasi foto check-in toko',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
-            ),
-          ],
-        ),
-        backgroundColor: Colors.brown.shade900,
-        foregroundColor: Colors.white,
-        actions: [
-          if (kDebugMode)
-            IconButton(
-              icon: const Icon(Icons.dns_rounded),
-              tooltip: 'Pengaturan Server URL',
-              onPressed: _showServerConfigDialog,
-            ),
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Segarkan',
-            onPressed: () => _loadVisits(forceRefresh: true),
-          ),
-        ],
-      ),
+      backgroundColor: token.colorBgLayout,
       body: Column(
         children: [
+          AntdNavBar(
+            safeArea: AntdPosition.top,
+            backIcon: Navigator.of(context).canPop() ? const AntdIcon(icon: AntdIcons.left) : null,
+            onBack: () => Navigator.of(context).maybePop(),
+            title: const Text('Foto Kunjungan Sales'),
+            subTitle: const Text('Monitoring dokumentasi foto check-in toko'),
+            right: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (kDebugMode) ...[
+                  AntdIcon(
+                    icon: AntdIcons.set,
+                    style: const AntdIconStyle(color: Colors.white),
+                    onTap: _showServerConfigDialog,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                AntdIcon(
+                  icon: AntdIcons.loop,
+                  style: const AntdIconStyle(color: Colors.white),
+                  onTap: () => _loadVisits(forceRefresh: true),
+                ),
+              ],
+            ),
+            style: const AntdNavBarStyle(
+              bodyStyle: AntdBoxStyle(color: BaccoColors.primary),
+              titleStyle: AntdBoxStyle(
+                textStyle: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subTitleStyle: AntdBoxStyle(
+                textStyle: TextStyle(color: Colors.white70, fontSize: 11),
+              ),
+              backIconStyle: AntdIconStyle(color: Colors.white),
+              rightExpanded: false,
+            ),
+          ),
+
           // Filter & Search Header Card
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-            color: Colors.white,
+          AntdBox(
+            style: AntdBoxStyle(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+              color: token.colorBgContainer,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Search field
-                TextField(
+                AntdInput(
                   controller: _searchController,
-                  decoration: InputDecoration(
-                    hintText: 'Cari nama toko, alamat, atau nama sales...',
-                    hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                    suffixIcon: _searchController.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear_rounded, size: 18),
-                            onPressed: () {
-                              _searchController.clear();
-                              _loadVisits(forceRefresh: true);
-                            },
-                          )
-                        : null,
-                    filled: true,
-                    fillColor: Colors.grey.shade100,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide.none,
-                    ),
+                  placeholder: const Text('Cari nama toko, alamat, atau nama sales...'),
+                  prefix: const AntdIcon(
+                    icon: AntdIcons.search,
+                    style: AntdIconStyle(color: BaccoColors.primary),
                   ),
                   onSubmitted: (_) => _loadVisits(forceRefresh: true),
+                  onClear: () => _loadVisits(forceRefresh: true),
+                  style: AntdInputStyle(
+                    bodyStyle: AntdBoxStyle(
+                      color: Colors.grey.shade100,
+                      radius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.grey.shade300),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                    placeholderStyle: AntdBoxStyle(
+                      textStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 10),
 
@@ -483,55 +515,83 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                 Row(
                   children: [
                     // Date button
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _selectedDate != null ? Colors.brown.shade800 : Colors.grey.shade700,
-                        backgroundColor: _selectedDate != null ? Colors.brown.shade50 : Colors.transparent,
-                        side: BorderSide(
+                    AntdBox(
+                      onTap: _pickDate,
+                      style: AntdBoxStyle(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        radius: BorderRadius.circular(8),
+                        color: _selectedDate != null ? Colors.brown.shade50 : Colors.transparent,
+                        border: Border.all(
                           color: _selectedDate != null ? Colors.brown.shade700 : Colors.grey.shade300,
                         ),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       ),
-                      icon: const Icon(Icons.calendar_today_rounded, size: 15),
-                      label: Text(
-                        _selectedDate != null
-                            ? '${_selectedDate!.day.toString().padLeft(2, '0')}/${_selectedDate!.month.toString().padLeft(2, '0')}/${_selectedDate!.year}'
-                            : 'Semua Tanggal',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AntdIcon(
+                            icon: AntdIcons.calendar,
+                            style: AntdIconStyle(
+                              size: 15,
+                              color: _selectedDate != null ? Colors.brown.shade800 : Colors.grey.shade700,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            _selectedDate != null
+                                ? '${_selectedDate!.day.toString().padLeft(2, '0')}/${_selectedDate!.month.toString().padLeft(2, '0')}/${_selectedDate!.year}'
+                                : 'Semua Tanggal',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: _selectedDate != null ? Colors.brown.shade800 : Colors.grey.shade700,
+                            ),
+                          ),
+                        ],
                       ),
-                      onPressed: _pickDate,
                     ),
                     if (_selectedDate != null) ...[
                       const SizedBox(width: 4),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.cancel_rounded, size: 18, color: Colors.redAccent),
-                        tooltip: 'Hapus filter tanggal',
-                        onPressed: _clearDate,
+                      AntdIcon(
+                        icon: AntdIcons.closeCircle,
+                        style: const AntdIconStyle(
+                          size: 18,
+                          color: Colors.redAccent,
+                          bodyStyle: AntdBoxStyle(padding: EdgeInsets.all(4)),
+                        ),
+                        onTap: _clearDate,
                       ),
                     ],
                     const Spacer(),
 
-                    // Only photo checkbox chip
-                    FilterChip(
-                      selected: _onlyWithPhotos,
-                      label: const Text('Ada Foto', style: TextStyle(fontSize: 12)),
-                      avatar: Icon(
-                        _onlyWithPhotos ? Icons.photo_camera_rounded : Icons.photo_camera_outlined,
-                        size: 15,
-                        color: _onlyWithPhotos ? Colors.white : Colors.brown.shade800,
-                      ),
-                      selectedColor: Colors.brown.shade800,
-                      checkmarkColor: Colors.white,
-                      labelStyle: TextStyle(
-                        color: _onlyWithPhotos ? Colors.white : Colors.brown.shade900,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      onSelected: (val) {
-                        setState(() => _onlyWithPhotos = val);
+                    // Only photo toggle tag
+                    AntdTag(
+                      color: AntdColor.primary,
+                      fill: _onlyWithPhotos ? AntdTagFill.solid : AntdTagFill.outline,
+                      onTap: () {
+                        setState(() => _onlyWithPhotos = !_onlyWithPhotos);
                         _loadVisits(forceRefresh: true);
                       },
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AntdIcon(
+                            icon: _onlyWithPhotos ? AntdIcons.picture : AntdIcons.pictures,
+                            style: AntdIconStyle(
+                              size: 14,
+                              color: _onlyWithPhotos ? Colors.white : Colors.brown.shade800,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Ada Foto',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: _onlyWithPhotos ? Colors.white : Colors.brown.shade900,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -539,7 +599,7 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
             ),
           ),
 
-          const Divider(height: 1, thickness: 1),
+          const AntdDivider(),
 
           // Visits List
           Expanded(
@@ -547,7 +607,7 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
               builder: (context, storeProvider, child) {
                 if (storeProvider.isVisitsLoading && storeProvider.visits.isEmpty) {
                   return const Center(
-                    child: CircularProgressIndicator(),
+                    child: AntdLoading(),
                   );
                 }
 
@@ -558,7 +618,10 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.error_outline_rounded, size: 56, color: Colors.red.shade400),
+                          AntdIcon(
+                            icon: AntdIcons.exclamationCircle,
+                            style: AntdIconStyle(size: 56, color: Colors.red.shade400),
+                          ),
                           const SizedBox(height: 12),
                           Text(
                             'Gagal memuat foto kunjungan',
@@ -575,14 +638,10 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                             style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
                           ),
                           const SizedBox(height: 16),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.brown.shade800,
-                              foregroundColor: Colors.white,
-                            ),
-                            icon: const Icon(Icons.refresh_rounded),
-                            label: const Text('Coba Lagi'),
-                            onPressed: () => _loadVisits(forceRefresh: true),
+                          AntdButton(
+                            icon: const AntdIcon(icon: AntdIcons.loop),
+                            onTap: () => _loadVisits(forceRefresh: true),
+                            child: const Text('Coba Lagi'),
                           ),
                         ],
                       ),
@@ -594,25 +653,30 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
 
                 if (visits.isEmpty) {
                   return Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.photo_library_outlined, size: 64, color: Colors.grey.shade400),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Belum ada riwayat foto kunjungan',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.grey.shade700,
+                    child: AntdEmpty(
+                      image: Icon(
+                        Icons.photo_library_outlined,
+                        size: 64,
+                        color: Colors.grey.shade400,
+                      ),
+                      description: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Belum ada riwayat foto kunjungan',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.grey.shade700,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Foto check-in sales akan muncul di sini secara real-time.',
-                          style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
-                        ),
-                      ],
+                          const SizedBox(height: 4),
+                          Text(
+                            'Foto check-in sales akan muncul di sini secara real-time.',
+                            style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 }
@@ -629,13 +693,14 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                     separatorBuilder: (context, index) => const SizedBox(height: 12),
                     itemBuilder: (context, index) {
                       if (index == visits.length) {
-                        return Container(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          alignment: Alignment.center,
-                          child: const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.brown),
+                        return const Center(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(vertical: 16),
+                            child: AntdLoading(
+                              circular: true,
+                              size: 22,
+                              color: AntdColor.primary,
+                            ),
                           ),
                         );
                       }
@@ -653,29 +718,41 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
   }
 
   Widget _buildVisitCard(StoreVisit visit) {
+    final token = AntdTheme.ofToken(context);
     final hasPhoto = visit.resolvedPhotoUrl != null;
 
-    return Card(
-      elevation: 1.5,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: AntdBox(
+        style: AntdBoxStyle(
+          color: token.colorBgContainer,
+          radius: BorderRadius.circular(14),
+          shadows: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
         onTap: () => _showPhotoDetailDialog(visit),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Top section: Store Name & Visit Date/Time Header
-            Container(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-              color: Colors.brown.shade50,
+            AntdBox(
+              style: AntdBoxStyle(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+                color: Colors.brown.shade50,
+              ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
+                  AntdBox(
+                    style: AntdBoxStyle(
+                      padding: const EdgeInsets.all(7),
                       color: Colors.brown.shade800,
-                      borderRadius: BorderRadius.circular(8),
+                      radius: BorderRadius.circular(8),
                     ),
                     child: const Icon(Icons.store_mall_directory_rounded, color: Colors.white, size: 20),
                   ),
@@ -706,12 +783,12 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                     ),
                   ),
                   // Date and Time Badge
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
+                  AntdBox(
+                    style: AntdBoxStyle(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       color: Colors.white,
                       border: Border.all(color: Colors.brown.shade200),
-                      borderRadius: BorderRadius.circular(6),
+                      radius: BorderRadius.circular(6),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -772,10 +849,10 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                         return Container(
                           color: Colors.grey.shade200,
                           child: const Center(
-                            child: SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.brown),
+                            child: AntdLoading(
+                              circular: true,
+                              size: 22,
+                              color: AntdColor.primary,
                             ),
                           ),
                         );
@@ -807,11 +884,11 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                   Positioned(
                     right: 10,
                     bottom: 10,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                      decoration: BoxDecoration(
+                    child: AntdBox(
+                      style: AntdBoxStyle(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                         color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(20),
+                        radius: BorderRadius.circular(20),
                       ),
                       child: const Row(
                         mainAxisSize: MainAxisSize.min,
@@ -829,10 +906,12 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                 ],
               )
             else
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                color: Colors.grey.shade50,
+              AntdBox(
+                style: AntdBoxStyle(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  color: Colors.grey.shade50,
+                ),
                 child: Center(
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -884,12 +963,12 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                   // Notes
                   if (visit.notes != null && visit.notes!.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                      decoration: BoxDecoration(
+                    AntdBox(
+                      style: AntdBoxStyle(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                         color: Colors.amber.shade50,
-                        borderRadius: BorderRadius.circular(8),
+                        radius: BorderRadius.circular(8),
                         border: Border.all(color: Colors.amber.shade200),
                       ),
                       child: Row(
@@ -923,28 +1002,28 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                           style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                         ),
                         const Spacer(),
-                        InkWell(
+                        AntdBox(
                           onTap: () => _openLocationInMaps(
                             visit.latitude!,
                             visit.longitude!,
                             visit.storeName ?? 'Toko',
                           ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
-                            child: Row(
-                              children: [
-                                Text(
-                                  'Buka Peta',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.brown.shade800,
-                                  ),
+                          style: const AntdBoxStyle(
+                            padding: EdgeInsets.symmetric(vertical: 2, horizontal: 4),
+                          ),
+                          child: Row(
+                            children: [
+                              Text(
+                                'Buka Peta',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.brown.shade800,
                                 ),
-                                const SizedBox(width: 2),
-                                Icon(Icons.arrow_forward_rounded, size: 12, color: Colors.brown.shade800),
-                              ],
-                            ),
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(Icons.arrow_forward_rounded, size: 12, color: Colors.brown.shade800),
+                            ],
                           ),
                         ),
                       ],

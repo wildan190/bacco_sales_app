@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:antd_flutter_mobile/index.dart';
 
 import 'admin_revenue_screen.dart';
 import 'admin_schedule_screen.dart';
@@ -6,6 +7,7 @@ import 'admin_visit_gallery_screen.dart';
 import 'product_management_screen.dart';
 import 'store_management_screen.dart';
 import 'user_management_screen.dart';
+import '../../config/antd_app_theme.dart';
 import '../../widgets/keep_alive_page.dart';
 
 class AdminMainScreen extends StatefulWidget {
@@ -49,7 +51,10 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final token = AntdTheme.ofToken(context);
+
     return Scaffold(
+      backgroundColor: token.colorBgLayout,
       body: PageView(
         controller: _pageController,
         physics: const NeverScrollableScrollPhysics(),
@@ -57,38 +62,37 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
       ),
       bottomNavigationBar: ValueListenableBuilder<int>(
         valueListenable: _currentIndex,
-        builder: (context, currentIndex, child) => BottomNavigationBar(
-          currentIndex: currentIndex,
-          type: BottomNavigationBarType.fixed,
-          selectedItemColor: Colors.brown.shade900,
-          unselectedItemColor: Colors.grey.shade600,
-          selectedFontSize: 10,
-          unselectedFontSize: 9,
-          onTap: _selectTab,
+        builder: (context, currentIndex, child) => AntdTabBar(
+          activeIndex: currentIndex,
+          onChange: _selectTab,
+          safeArea: AntdPosition.bottom,
+          style: const AntdTabBarStyle(
+            bodyStyle: AntdBoxStyle(color: BaccoColors.surface),
+          ),
           items: const [
-            BottomNavigationBarItem(
+            AntdTabBarItem(
               icon: Icon(Icons.analytics_rounded),
-              label: 'Revenue',
+              title: Text('Revenue'),
             ),
-            BottomNavigationBarItem(
+            AntdTabBarItem(
               icon: Icon(Icons.inventory_2_rounded),
-              label: 'Produk',
+              title: Text('Produk'),
             ),
-            BottomNavigationBarItem(
+            AntdTabBarItem(
               icon: Icon(Icons.store_mall_directory_rounded),
-              label: 'Toko',
+              title: Text('Toko'),
             ),
-            BottomNavigationBarItem(
+            AntdTabBarItem(
               icon: Icon(Icons.calendar_month_rounded),
-              label: 'Jadwal',
+              title: Text('Jadwal'),
             ),
-            BottomNavigationBarItem(
+            AntdTabBarItem(
               icon: Icon(Icons.photo_library_rounded),
-              label: 'Foto',
+              title: Text('Foto'),
             ),
-            BottomNavigationBarItem(
+            AntdTabBarItem(
               icon: Icon(Icons.people_alt_rounded),
-              label: 'User',
+              title: Text('User'),
             ),
           ],
         ),

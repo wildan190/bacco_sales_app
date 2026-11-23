@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:antd_flutter_mobile/index.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../../config/antd_app_theme.dart';
 import '../../config/google_maps_config.dart';
 import '../../services/google_maps_service.dart';
 
@@ -26,17 +28,18 @@ class MapLocationPickerScreen extends StatefulWidget {
 class _MapLocationPickerScreenState extends State<MapLocationPickerScreen> {
   final GoogleMapsService _mapsService = GoogleMapsService();
   final Completer<GoogleMapController> _controllerCompleter = Completer();
-  final TextEditingController _searchController = TextEditingController();
+  final AntdInputController _searchController = AntdInputController();
 
   late LatLng _currentLocation;
+  LatLng? _lastCameraTarget;
+  LatLng? _skipIdleFor;
+  Timer? _geocodeDebounce;
   String _currentAddress = 'Mengambil alamat...';
   bool _isLoadingAddress = false;
-  bool _skipNextGeocodeOnCameraIdle = true;
   List<GoogleMapLocationResult> _searchResults = [];
   bool _isSearching = false;
   String? _addressError;
   String? _searchError;
-  Timer? _mapIdleTimer;
   Timer? _searchDebounce;
   MapType _currentMapType = MapType.normal;
 
@@ -47,6 +50,9 @@ class _MapLocationPickerScreenState extends State<MapLocationPickerScreen> {
       widget.initialLat ?? GoogleMapsConfig.defaultLat,
       widget.initialLng ?? GoogleMapsConfig.defaultLng,
     );
+    // Posisi awal peta sama dengan lokasi ini, jadi idle pertama tidak perlu
+    // memanggil geocoding ulang.
+    _skipIdleFor = _currentLocation;
 
     if (widget.initialAddress != null && widget.initialAddress!.isNotEmpty) {
       _currentAddress = widget.initialAddress!;
@@ -58,8 +64,8 @@ class _MapLocationPickerScreenState extends State<MapLocationPickerScreen> {
   @override
   void dispose() {
     _searchController.dispose();
-    _mapIdleTimer?.cancel();
     _searchDebounce?.cancel();
+    _geocodeDebounce?.cancel();
     super.dispose();
   }
 
@@ -90,27 +96,55 @@ class _MapLocationPickerScreenState extends State<MapLocationPickerScreen> {
     }
   }
 
+  /// Menyimpan posisi kamera terakhir; nilainya dipakai saat peta berhenti.
   void _onCameraMove(CameraPosition position) {
-    _currentLocation = position.target;
+    _lastCameraTarget = position.target;
   }
 
+  /// Peta berhenti digeser: titik paling tengah layar menjadi lokasi terpilih,
+  /// karena pin selalu ditempel di tengah peta.
   void _onCameraIdle() {
-    if (_skipNextGeocodeOnCameraIdle) {
-      _skipNextGeocodeOnCameraIdle = false;
+    final target = _lastCameraTarget;
+    if (target == null) return;
+
+    // Koordinat ini sudah punya alamat (dari hasil search / ketukan peta),
+    // jadi tidak perlu memanggil geocoding lagi.
+    final skipFor = _skipIdleFor;
+    if (skipFor != null &&
+        (skipFor.latitude - target.latitude).abs() < 1e-6 &&
+        (skipFor.longitude - target.longitude).abs() < 1e-6) {
+      _skipIdleFor = null;
       return;
     }
-    _mapIdleTimer?.cancel();
-    _mapIdleTimer = Timer(const Duration(milliseconds: 700), () {
-      _fetchAddressForLocation(_currentLocation);
+
+    // Debounce agar tidak memanggil geocoding berkali-kali saat peta berhenti.
+    _geocodeDebounce?.cancel();
+    _geocodeDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      setState(() => _currentLocation = target);
+      _fetchAddressForLocation(target);
     });
   }
 
-  void _onMapTapped(LatLng position) async {
-    setState(() {
-      _currentLocation = position;
-    });
+  /// Menggeser kamera secara programatik (hasil search / ketukan peta).
+  Future<void> _moveCameraTo(LatLng position, {double? zoom}) async {
+    _skipIdleFor = position;
     final controller = await _controllerCompleter.future;
-    controller.animateCamera(CameraUpdate.newLatLng(position));
+    if (zoom != null) {
+      await controller.animateCamera(
+        CameraUpdate.newCameraPosition(
+          CameraPosition(target: position, zoom: zoom),
+        ),
+      );
+    } else {
+      await controller.animateCamera(CameraUpdate.newLatLng(position));
+    }
+  }
+
+  void _onMapTapped(LatLng position) {
+    setState(() => _currentLocation = position);
+    _fetchAddressForLocation(position);
+    _moveCameraTo(position);
   }
 
   void _onSearchChanged(String query) {
@@ -157,7 +191,7 @@ class _MapLocationPickerScreenState extends State<MapLocationPickerScreen> {
     });
   }
 
-  void _selectSearchResult(GoogleMapLocationResult result) async {
+  void _selectSearchResult(GoogleMapLocationResult result) {
     _searchController.text = result.formattedAddress;
     setState(() {
       _currentLocation = LatLng(result.latitude, result.longitude);
@@ -167,326 +201,359 @@ class _MapLocationPickerScreenState extends State<MapLocationPickerScreen> {
       _addressError = null;
     });
 
-    final controller = await _controllerCompleter.future;
-    _skipNextGeocodeOnCameraIdle = true;
-    controller.animateCamera(
-      CameraUpdate.newCameraPosition(
-        CameraPosition(target: _currentLocation, zoom: 17),
-      ),
-    );
+    _moveCameraTo(_currentLocation, zoom: 17);
   }
 
   @override
   Widget build(BuildContext context) {
+    final token = AntdTheme.ofToken(context);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Tentukan Lokasi di Peta'),
-        backgroundColor: Colors.brown.shade800,
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            icon: Icon(
-              _currentMapType == MapType.normal
-                  ? Icons.satellite_alt
-                  : Icons.map,
-            ),
-            tooltip: 'Ganti Tampilan Peta',
-            onPressed: () {
-              setState(() {
-                _currentMapType = _currentMapType == MapType.normal
-                    ? MapType.hybrid
-                    : MapType.normal;
-              });
-            },
-          ),
-        ],
-      ),
-      body: Stack(
+      backgroundColor: token.colorBgLayout,
+      body: Column(
         children: [
-          // Google Map View
-          GoogleMap(
-            initialCameraPosition: CameraPosition(
-              target: _currentLocation,
-              zoom: GoogleMapsConfig.defaultZoom,
+          AntdNavBar(
+            safeArea: AntdPosition.top,
+            onBack: () => Navigator.of(context).maybePop(),
+            backIcon: const AntdIcon(icon: AntdIcons.left),
+            title: const Text('Tentukan Lokasi di Peta'),
+            style: const AntdNavBarStyle(
+              bodyStyle: AntdBoxStyle(color: BaccoColors.primary),
+              titleStyle: AntdBoxStyle(
+                textStyle: TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              backIconStyle: AntdIconStyle(color: Colors.white),
             ),
-            mapType: _currentMapType,
-            myLocationEnabled: true,
-            myLocationButtonEnabled: false,
-            zoomControlsEnabled: false,
-            onMapCreated: (controller) {
-              if (!_controllerCompleter.isCompleted) {
-                _controllerCompleter.complete(controller);
-              }
-            },
-            onCameraMove: _onCameraMove,
-            onCameraIdle: _onCameraIdle,
-            onTap: _onMapTapped,
-          ),
-
-          // Center Pin Marker
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 38.0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.brown.shade900,
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.2),
-                          blurRadius: 6,
-                        ),
-                      ],
-                    ),
-                    child: const Text(
-                      'Geser peta untuk sesuaikan',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Icon(Icons.location_on, size: 48, color: Colors.red.shade700),
-                ],
+            right: AntdIcon(
+              onTap: () {
+                setState(() {
+                  _currentMapType = _currentMapType == MapType.normal
+                      ? MapType.hybrid
+                      : MapType.normal;
+                });
+              },
+              child: Icon(
+                _currentMapType == MapType.normal
+                    ? Icons.satellite_alt
+                    : Icons.map,
+                color: Colors.white,
               ),
             ),
           ),
-
-          // Search Autocomplete Bar
-          Positioned(
-            top: 12,
-            left: 14,
-            right: 14,
-            child: Column(
+          Expanded(
+            child: Stack(
               children: [
-                Material(
-                  elevation: 4,
-                  borderRadius: BorderRadius.circular(12),
-                  child: TextField(
-                    controller: _searchController,
-                    decoration: InputDecoration(
-                      hintText: 'Cari alamat, nama jalan, atau daerah...',
-                      prefixIcon: const Icon(Icons.search, color: Colors.brown),
-                      suffixIcon: _searchController.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchResults = []);
-                              },
-                            )
-                          : null,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
+                // Google Map View
+                GoogleMap(
+                  initialCameraPosition: CameraPosition(
+                    target: _currentLocation,
+                    zoom: GoogleMapsConfig.defaultZoom,
+                  ),
+                  mapType: _currentMapType,
+                  myLocationEnabled: true,
+                  myLocationButtonEnabled: false,
+                  zoomControlsEnabled: false,
+                  onMapCreated: (controller) {
+                    if (!_controllerCompleter.isCompleted) {
+                      _controllerCompleter.complete(controller);
+                    }
+                  },
+                  onTap: _onMapTapped,
+                  onCameraMove: _onCameraMove,
+                  onCameraIdle: _onCameraIdle,
+                ),
+
+                // Pin terpusat: ujung pin menempel tepat di tengah peta,
+                // sehingga menggeser peta = menggeser pin.
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Align(
+                      alignment: Alignment.center,
+                      child: Transform.translate(
+                        offset: const Offset(0, -22),
+                        child: const Icon(
+                          Icons.location_on,
+                          size: 44,
+                          color: Color(0xFFD32F2F),
+                          shadows: [
+                            Shadow(color: Colors.black38, blurRadius: 6),
+                          ],
+                        ),
                       ),
-                      border: InputBorder.none,
                     ),
-                    onChanged: _onSearchChanged,
                   ),
                 ),
-                if (_isSearching)
-                  Container(
-                    margin: const EdgeInsets.only(top: 4),
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        SizedBox(
-                          height: 16,
-                          width: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                        SizedBox(width: 8),
-                        Text(
-                          'Mencari di Google Maps...',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (_searchError != null)
-                  Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(top: 4),
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      _searchError!,
-                      style: const TextStyle(color: Colors.red, fontSize: 12),
-                    ),
-                  ),
-                if (_searchResults.isNotEmpty)
-                  Container(
-                    margin: const EdgeInsets.only(top: 4),
-                    constraints: const BoxConstraints(maxHeight: 220),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.15),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      padding: EdgeInsets.zero,
-                      itemCount: _searchResults.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        final item = _searchResults[index];
-                        return ListTile(
-                          dense: true,
-                          leading: const Icon(
-                            Icons.location_on_outlined,
-                            color: Colors.brown,
-                          ),
-                          title: Text(
-                            item.formattedAddress,
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                          onTap: () => _selectSearchResult(item),
-                        );
-                      },
-                    ),
-                  ),
-              ],
-            ),
-          ),
 
-          // Bottom Sheet: Selected Address & Confirm Button
-          Positioned(
-            left: 14,
-            right: 14,
-            bottom: 20,
-            child: Material(
-              elevation: 6,
-              borderRadius: BorderRadius.circular(16),
-              color: Colors.white,
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        CircleAvatar(
-                          backgroundColor: Colors.brown.shade100,
-                          radius: 18,
-                          child: Icon(
-                            Icons.storefront,
-                            color: Colors.brown.shade900,
-                            size: 20,
-                          ),
+                // Search Autocomplete Bar
+                Positioned(
+                  top: 12,
+                  left: 14,
+                  right: 14,
+                  child: Column(
+                    children: [
+                      AntdBox(
+                        style: AntdBoxStyle(
+                          color: token.colorBgContainer,
+                          radius: BorderRadius.circular(12),
+                          shadows: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.12),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        child: AntdInput(
+                          controller: _searchController,
+                          placeholder: const Text(
+                            'Cari alamat, nama jalan, atau daerah...',
+                          ),
+                          prefix: const AntdIcon(
+                            icon: AntdIcons.search,
+                            style: AntdIconStyle(color: BaccoColors.primary),
+                          ),
+                          onChange: (val) => _onSearchChanged(val ?? ''),
+                          onClear: () {
+                            _searchController.clear();
+                            setState(() => _searchResults = []);
+                          },
+                        ),
+                      ),
+                      if (_isSearching)
+                        Container(
+                          margin: const EdgeInsets.only(top: 4),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Text(
-                                'Alamat Lokasi Terpilih:',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.black54,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                              AntdLoading(circular: true, size: 16),
+                              SizedBox(width: 8),
+                              Text(
+                                'Mencari di Google Maps...',
+                                style: TextStyle(fontSize: 12),
                               ),
-                              const SizedBox(height: 2),
-                              if (_isLoadingAddress)
-                                const Row(
-                                  children: [
-                                    SizedBox(
-                                      height: 12,
-                                      width: 12,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    ),
-                                    SizedBox(width: 6),
-                                    Text(
-                                      'Mendeteksi alamat dari peta...',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: Colors.black54,
-                                      ),
-                                    ),
-                                  ],
-                                )
-                              else
-                                Text(
-                                  _currentAddress.isEmpty
-                                      ? (_addressError ??
-                                            'Alamat tidak ditemukan.')
-                                      : _currentAddress,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                    color: _currentAddress.isEmpty
-                                        ? Colors.red
-                                        : Colors.black,
-                                  ),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
                             ],
                           ),
                         ),
+                      if (_searchError != null)
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(top: 4),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            _searchError!,
+                            style: const TextStyle(
+                              color: Colors.red,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      if (_searchResults.isNotEmpty)
+                        Container(
+                          margin: const EdgeInsets.only(top: 4),
+                          constraints: const BoxConstraints(maxHeight: 220),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.15),
+                                blurRadius: 8,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            padding: EdgeInsets.zero,
+                            itemCount: _searchResults.length,
+                            separatorBuilder: (_, _) => const AntdDivider(),
+                            itemBuilder: (context, index) {
+                              final item = _searchResults[index];
+                              return AntdBox(
+                                onTap: () => _selectSearchResult(item),
+                                style: const AntdBoxStyle(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const AntdIcon(
+                                      icon: AntdIcons.location,
+                                      style: AntdIconStyle(
+                                        color: BaccoColors.primary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        item.formattedAddress,
+                                        style: const TextStyle(fontSize: 13),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+
+                // Bottom Sheet: Selected Address & Confirm Button
+                Positioned(
+                  left: 14,
+                  right: 14,
+                  bottom: 20,
+                  child: AntdBox(
+                    style: AntdBoxStyle(
+                      color: token.colorBgContainer,
+                      radius: BorderRadius.circular(16),
+                      shadows: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.15),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 14),
-                    ElevatedButton.icon(
-                      icon: const Icon(Icons.check_circle),
-                      label: const Text(
-                        'PILIH & GUNAKAN LOKASI INI',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.brown.shade800,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onPressed: () {
-                        Navigator.pop(
-                          context,
-                          GoogleMapLocationResult(
-                            latitude: _currentLocation.latitude,
-                            longitude: _currentLocation.longitude,
-                            formattedAddress: _currentAddress,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16.0),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              AntdBox(
+                                style: AntdBoxStyle(
+                                  color: Colors.brown.shade100,
+                                  radius: BorderRadius.circular(18),
+                                  width: 36,
+                                  height: 36,
+                                  alignment: Alignment.center,
+                                ),
+                                child: Icon(
+                                  Icons.storefront,
+                                  color: Colors.brown.shade900,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Alamat Lokasi Terpilih:',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.black54,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    if (_isLoadingAddress)
+                                      const Row(
+                                        children: [
+                                          AntdLoading(
+                                            circular: true,
+                                            size: 12,
+                                          ),
+                                          SizedBox(width: 6),
+                                          Text(
+                                            'Mendeteksi alamat dari peta...',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.black54,
+                                            ),
+                                          ),
+                                        ],
+                                      )
+                                    else
+                                      Text(
+                                        _currentAddress.isEmpty
+                                            ? (_addressError ??
+                                                  'Alamat tidak ditemukan.')
+                                            : _currentAddress,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                          color: _currentAddress.isEmpty
+                                              ? Colors.red
+                                              : Colors.black,
+                                        ),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                        );
-                      },
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.info_outline,
+                                size: 12,
+                                color: Colors.black45,
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  'Geser peta untuk memindahkan pin, atau ketuk lokasi di peta.',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: Colors.black45,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          AntdButton(
+                            block: true,
+                            icon: const AntdIcon(icon: AntdIcons.checkCircle),
+                            onTap: () {
+                              Navigator.pop(
+                                context,
+                                GoogleMapLocationResult(
+                                  latitude: _currentLocation.latitude,
+                                  longitude: _currentLocation.longitude,
+                                  formattedAddress: _currentAddress,
+                                ),
+                              );
+                            },
+                            child: const Text(
+                              'PILIH & GUNAKAN LOKASI INI',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ],
