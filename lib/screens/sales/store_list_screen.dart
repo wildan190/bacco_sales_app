@@ -6,6 +6,7 @@ import '../../models/visit_schedule.dart';
 import '../../providers/pos_provider.dart';
 import '../../providers/schedule_provider.dart';
 import '../../providers/store_provider.dart';
+import '../../widgets/floating_pagination_pill.dart';
 import '../common/map_location_picker_screen.dart';
 import 'pos_screen.dart';
 import 'route_navigation_screen.dart';
@@ -220,36 +221,54 @@ class _StoreListScreenState extends State<StoreListScreen> {
             ),
           ),
 
-          // Stores List
+          // Stores List with Floating Pagination Pill
           Expanded(
-            child: storeProvider.isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : RefreshIndicator(
-                    onRefresh: () => storeProvider.loadStores(
-                      search: _searchController.text.trim(),
-                      forceRefresh: true,
-                    ),
-                    child: storeProvider.stores.isEmpty
-                        ? const Center(
-                            child: Text('Tidak ada data toko ditemukan.'),
-                          )
-                        : ListView.separated(
-                            cacheExtent: 300,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            itemCount: storeProvider.stores.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, index) {
-                              final store = storeProvider.stores[index];
-                              return RepaintBoundary(
-                                child: _buildStoreCard(context, store),
-                              );
-                            },
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: storeProvider.isLoading
+                      ? const Center(child: CircularProgressIndicator())
+                      : RefreshIndicator(
+                          onRefresh: () => storeProvider.loadStores(
+                            search: _searchController.text.trim(),
+                            forceRefresh: true,
                           ),
+                          child: storeProvider.stores.isEmpty
+                              ? const Center(
+                                  child: Text('Tidak ada data toko ditemukan.'),
+                                )
+                              : ListView.separated(
+                                  cacheExtent: 300,
+                                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 72),
+                                  itemCount: storeProvider.stores.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(height: 10),
+                                  itemBuilder: (context, index) {
+                                    final store = storeProvider.stores[index];
+                                    return RepaintBoundary(
+                                      child: _buildStoreCard(context, store),
+                                    );
+                                  },
+                                ),
+                        ),
+                ),
+                // Floating Pagination Pill
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 8,
+                  child: FloatingPaginationPill(
+                    currentPage: storeProvider.currentStorePage,
+                    lastPage: storeProvider.lastStorePage,
+                    total: storeProvider.totalStores,
+                    isLoading: storeProvider.isLoading,
+                    onPageChanged: (newPage) {
+                      storeProvider.goToStorePage(newPage);
+                    },
                   ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/store.dart';
 import '../../providers/store_provider.dart';
+import '../../widgets/floating_pagination_pill.dart';
 import 'admin_visit_gallery_screen.dart';
 import 'store_form_screen.dart';
 
@@ -145,28 +146,49 @@ class _StoreManagementScreenState extends State<StoreManagementScreen> {
             ),
           ),
           Expanded(
-            child: storeProvider.isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : RefreshIndicator(
-                    onRefresh: () =>
-                        storeProvider.loadStores(forceRefresh: true),
-                    child: storeProvider.stores.isEmpty
-                        ? const Center(child: Text('Belum ada data toko.'))
-                        : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                            itemCount: storeProvider.stores.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 8),
-                            itemBuilder: (context, index) {
-                              final store = storeProvider.stores[index];
-                              return _StoreListTile(
-                                store: store,
-                                onEdit: () => _openStoreForm(store: store),
-                                onDelete: () => _confirmDelete(store),
-                              );
-                            },
-                          ),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: storeProvider.isLoading
+                      ? const Center(child: CircularProgressIndicator())
+                      : RefreshIndicator(
+                          onRefresh: () =>
+                              storeProvider.loadStores(forceRefresh: true),
+                          child: storeProvider.stores.isEmpty
+                              ? const Center(child: Text('Belum ada data toko.'))
+                              : ListView.separated(
+                                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 72),
+                                  itemCount: storeProvider.stores.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(height: 8),
+                                  itemBuilder: (context, index) {
+                                    final store = storeProvider.stores[index];
+                                    return _StoreListTile(
+                                      store: store,
+                                      onEdit: () => _openStoreForm(store: store),
+                                      onDelete: () => _confirmDelete(store),
+                                    );
+                                  },
+                                ),
+                        ),
+                ),
+                // Floating Pagination Pill
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 8,
+                  child: FloatingPaginationPill(
+                    currentPage: storeProvider.currentStorePage,
+                    lastPage: storeProvider.lastStorePage,
+                    total: storeProvider.totalStores,
+                    isLoading: storeProvider.isLoading,
+                    onPageChanged: (newPage) {
+                      storeProvider.goToStorePage(newPage);
+                    },
                   ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

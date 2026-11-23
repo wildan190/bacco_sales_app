@@ -15,6 +15,21 @@ class StoreProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
 
+  // Numbered Pagination State
+  int _currentStorePage = 1;
+  int _lastStorePage = 1;
+  int _totalStores = 0;
+  int _storesPerPage = 20;
+  String? _activeSearch;
+
+  int get currentStorePage => _currentStorePage;
+  int get lastStorePage => _lastStorePage;
+  int get totalStores => _totalStores;
+  int get storesPerPage => _storesPerPage;
+  String? get activeSearch => _activeSearch;
+  bool get hasPreviousStorePage => _currentStorePage > 1;
+  bool get hasNextStorePage => _currentStorePage < _lastStorePage;
+
   List<StoreVisit> _visits = [];
   bool _isVisitsLoading = false;
   bool _isLoadingMoreVisits = false;
@@ -134,17 +149,36 @@ class StoreProvider extends ChangeNotifier {
 
   Future<void> loadStores({
     String? search,
+    int? page,
+    int? perPage,
     bool forceRefresh = false,
   }) async {
     _isLoading = true;
     _errorMessage = null;
+    if (search != null) {
+      _activeSearch = search;
+    }
+    final targetPage = page ?? (search != null ? 1 : _currentStorePage);
+    final targetPerPage = perPage ?? _storesPerPage;
+    _currentStorePage = targetPage;
+    _storesPerPage = targetPerPage;
     notifyListeners();
 
     try {
-      final rawList = await _apiService.getStores(
-        search: search,
+      final res = await _apiService.getStoresPaginated(
+        page: targetPage,
+        perPage: targetPerPage,
+        search: _activeSearch,
         forceRefresh: forceRefresh,
       );
+      final rawList = res['data'] as List<dynamic>? ?? [];
+      final meta = res['meta'] as Map<String, dynamic>? ?? {};
+
+      _currentStorePage = meta['current_page'] as int? ?? targetPage;
+      _lastStorePage = meta['last_page'] as int? ?? 1;
+      _totalStores = meta['total'] as int? ?? rawList.length;
+      _storesPerPage = meta['per_page'] as int? ?? targetPerPage;
+
       _stores = rawList.map((item) => Store.fromJson(item as Map<String, dynamic>)).toList();
       await _syncLocalVisitedIds();
 
@@ -164,6 +198,24 @@ class StoreProvider extends ChangeNotifier {
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  Future<void> goToStorePage(int page) async {
+    if (page < 1 || (page > _lastStorePage && _lastStorePage > 0)) return;
+    if (page == _currentStorePage && !_isLoading) return;
+    await loadStores(page: page);
+  }
+
+  Future<void> nextStorePage() async {
+    if (hasNextStorePage) {
+      await goToStorePage(_currentStorePage + 1);
+    }
+  }
+
+  Future<void> previousStorePage() async {
+    if (hasPreviousStorePage) {
+      await goToStorePage(_currentStorePage - 1);
     }
   }
 

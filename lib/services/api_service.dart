@@ -281,6 +281,63 @@ class ApiService {
     return cached;
   }
 
+  Future<Map<String, dynamic>> getStoresPaginated({
+    int page = 1,
+    int perPage = 20,
+    String? search,
+    bool forceRefresh = false,
+  }) async {
+    try {
+      final response = await _get(
+        _uri(ApiConstants.stores, {
+          'page': page,
+          'per_page': perPage,
+          'search': search,
+        }),
+        forceRefresh: forceRefresh,
+      );
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        final list = (data['data'] as List<dynamic>?) ?? [];
+        final meta = (data['meta'] as Map<String, dynamic>?) ?? {};
+        return {
+          'data': list,
+          'meta': meta,
+        };
+      }
+    } catch (_) {
+      // Offline fallback
+    }
+
+    final cached = await LocalStorageService().getStores();
+    var filtered = cached;
+    if (search != null && search.isNotEmpty) {
+      final query = search.toLowerCase();
+      filtered = cached.where((s) {
+        final name = (s['name'] ?? '').toString().toLowerCase();
+        final address = (s['address'] ?? '').toString().toLowerCase();
+        return name.contains(query) || address.contains(query);
+      }).toList();
+    }
+
+    final total = filtered.length;
+    final lastPage = (total / perPage).ceil().clamp(1, 999999);
+    final validPage = page.clamp(1, lastPage);
+    final startIndex = (validPage - 1) * perPage;
+    final endIndex = (startIndex + perPage).clamp(0, total);
+    final pagedData = startIndex < total ? filtered.sublist(startIndex, endIndex) : [];
+
+    return {
+      'data': pagedData,
+      'meta': {
+        'current_page': validPage,
+        'last_page': lastPage,
+        'per_page': perPage,
+        'total': total,
+      },
+    };
+  }
+
   String _multipartFieldValue(dynamic value) {
     if (value is bool) {
       return value ? '1' : '0';

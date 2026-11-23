@@ -192,107 +192,133 @@ class _AdminScheduleScreenState extends State<AdminScheduleScreen> {
       ),
       body: Column(
         children: [
-          // ── Filter Bar ──────────────────────────────────────────────────
+          // ── Filter Card (di Body / Content) ─────────────────────────────
           Container(
-            color: Colors.brown.shade800,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Row(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.black.withValues(alpha: 0.08)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.03),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Date picker chip
-                SizedBox(
-                  height: 44,
-                  child: GestureDetector(
-                    onTap: _pickDate,
-                    child: Container(
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withAlpha(30),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: Colors.white.withAlpha(80)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.calendar_today_rounded,
-                            color: Colors.white,
-                            size: 15,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            _dateLabel,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          const Icon(
-                            Icons.arrow_drop_down,
-                            color: Colors.white,
-                            size: 18,
-                          ),
-                        ],
-                      ),
-                    ),
+                const Text(
+                  'Filter Jadwal Kunjungan',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black54,
                   ),
                 ),
-                const SizedBox(width: 10),
-                // Sales filter
-                Expanded(
-                  child: SizedBox(
-                    height: 44,
-                    child: Container(
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withAlpha(30),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: Colors.white.withAlpha(80)),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<int?>(
-                          value: _filterUserId,
-                          hint: const Text(
-                            'Semua Sales',
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 13,
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    // Date picker button
+                    InkWell(
+                      onTap: _pickDate,
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        height: 44,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF6F4F1),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.black.withValues(alpha: 0.1),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.calendar_today_rounded,
+                              color: Colors.brown.shade800,
+                              size: 16,
                             ),
-                          ),
-                          dropdownColor: Colors.brown.shade900,
-                          icon: const Icon(
-                            Icons.arrow_drop_down,
-                            color: Colors.white,
-                          ),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                          ),
-                          isExpanded: true,
-                          isDense: true,
-                          onChanged: (val) {
-                            setState(() => _filterUserId = val);
-                            _loadSchedules();
-                          },
-                          items: [
-                            const DropdownMenuItem(
-                              value: null,
-                              child: Text('Semua Sales'),
-                            ),
-                            ..._salesUsers.map(
-                              (u) => DropdownMenuItem(
-                                value: u['id'] as int?,
-                                child: Text(u['name'] as String? ?? '-'),
+                            const SizedBox(width: 8),
+                            Text(
+                              _dateLabel,
+                              style: TextStyle(
+                                color: Colors.brown.shade900,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
                               ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.arrow_drop_down,
+                              color: Colors.brown.shade800,
+                              size: 18,
                             ),
                           ],
                         ),
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 10),
+                    // Sales dropdown selector
+                    Expanded(
+                      child: Container(
+                        height: 44,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF6F4F1),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.black.withValues(alpha: 0.1),
+                          ),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<int?>(
+                            value: _filterUserId,
+                            hint: const Text(
+                              'Semua Sales',
+                              style: TextStyle(
+                                color: Colors.black87,
+                                fontSize: 13,
+                              ),
+                            ),
+                            icon: Icon(
+                              Icons.arrow_drop_down,
+                              color: Colors.brown.shade800,
+                            ),
+                            style: const TextStyle(
+                              color: Colors.black87,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            isExpanded: true,
+                            isDense: true,
+                            onChanged: (val) {
+                              setState(() => _filterUserId = val);
+                              _loadSchedules();
+                            },
+                            items: [
+                              const DropdownMenuItem(
+                                value: null,
+                                child: Text('Semua Sales'),
+                              ),
+                              ..._salesUsers.map(
+                                (u) => DropdownMenuItem(
+                                  value: u['id'] as int?,
+                                  child: Text(u['name'] as String? ?? '-'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
