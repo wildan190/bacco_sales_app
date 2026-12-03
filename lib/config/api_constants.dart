@@ -34,6 +34,7 @@ class ApiConstants {
   // Products
   static const String products = '/products';
   static const String lookupBarcode = '/products/lookup-barcode';
+  static String product(int productId) => '/products/$productId';
   static String scanBarcode(int productId) => '/products/$productId/scan-barcode';
   static String generateStock(int productId) => '/products/$productId/generate-stock';
 

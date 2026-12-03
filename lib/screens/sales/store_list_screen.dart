@@ -23,13 +23,14 @@ class StoreListScreen extends StatefulWidget {
 
 class _StoreListScreenState extends State<StoreListScreen> {
   final _searchController = TextEditingController();
+  DateTime _selectedDate = DateTime.now();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Provider.of<StoreProvider>(context, listen: false).loadStores();
-      Provider.of<ScheduleProvider>(context, listen: false).loadSchedules();
+      _loadSchedulesForSelectedDate();
     });
   }
 
@@ -37,6 +38,55 @@ class _StoreListScreenState extends State<StoreListScreen> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  String get _dateString {
+    return '${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}';
+  }
+
+  String get _dateLabel {
+    const months = [
+      '',
+      'Januari',
+      'Februari',
+      'Maret',
+      'April',
+      'Mei',
+      'Juni',
+      'Juli',
+      'Agustus',
+      'September',
+      'Oktober',
+      'November',
+      'Desember',
+    ];
+    return '${_selectedDate.day} ${months[_selectedDate.month]} ${_selectedDate.year}';
+  }
+
+  void _loadSchedulesForSelectedDate() {
+    Provider.of<ScheduleProvider>(context, listen: false).loadSchedules(
+      date: _dateString,
+      forceRefresh: true,
+    );
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2025),
+      lastDate: DateTime.now().add(const Duration(days: 60)),
+      locale: const Locale('id', 'ID'),
+      helpText: 'PILIH TANGGAL KUNJUNGAN TOKO',
+      cancelText: 'BATAL',
+      confirmText: 'PILIH',
+    );
+    if (picked != null && picked != _selectedDate) {
+      setState(() {
+        _selectedDate = picked;
+      });
+      _loadSchedulesForSelectedDate();
+    }
   }
 
   void _onSearch(String query) {
@@ -117,10 +167,76 @@ class _StoreListScreenState extends State<StoreListScreen> {
       ),
       body: Column(
         children: [
+          // ── Date Selector Bar ─────────────────────────────────────
+          Container(
+            margin: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: _storeBorderRadius,
+              border: Border.all(color: Colors.brown.shade200),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 4,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.calendar_month_rounded,
+                  color: Colors.brown.shade800,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Tanggal Kunjungan:',
+                        style: TextStyle(fontSize: 11, color: Colors.grey),
+                      ),
+                      Text(
+                        _dateLabel,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.brown.shade900,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                ElevatedButton.icon(
+                  onPressed: _pickDate,
+                  icon: const Icon(Icons.edit_calendar_rounded, size: 14),
+                  label: const Text(
+                    'Pilih Tanggal',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.brown.shade800,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: _storeBorderRadius,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
           // Schedule & GPS Route Banner
           if (scheduleProvider.schedules.isNotEmpty)
             Container(
-              margin: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+              margin: const EdgeInsets.fromLTRB(12, 6, 12, 2),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -149,9 +265,9 @@ class _StoreListScreenState extends State<StoreListScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Rute Penjadwalan Hari Ini',
-                          style: TextStyle(
+                        Text(
+                          'Rute Kunjungan ($_dateLabel)',
+                          style: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
                             fontSize: 13,

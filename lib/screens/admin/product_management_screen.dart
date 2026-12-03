@@ -336,6 +336,211 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
     descCtrl.dispose();
   }
 
+  // ─── EDIT HARGA — Bottom Sheet ────────────────────────────────────────────
+  Future<void> _showEditPriceSheet(Product product) async {
+    final priceCtrl = TextEditingController(
+      text: product.price.toStringAsFixed(0),
+    );
+    final formKey = GlobalKey<FormState>();
+    bool saving = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheet) => Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(ctx).viewInsets.bottom,
+            ),
+            child: SingleChildScrollView(
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Handle bar
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade300,
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      // Header
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: Colors.brown.shade50,
+                            radius: 20,
+                            child: Icon(Icons.payments_outlined,
+                                color: Colors.brown.shade800, size: 20),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Edit Harga',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.brown.shade900,
+                                  ),
+                                ),
+                                Text(
+                                  product.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      const Divider(height: 1),
+                      const SizedBox(height: 16),
+
+                      // Harga Jual
+                      TextFormField(
+                        controller: priceCtrl,
+                        autofocus: true,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: 'Harga Jual *',
+                          prefixIcon: const Icon(Icons.payments_outlined),
+                          prefixText: 'Rp ',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          isDense: true,
+                        ),
+                        validator: (v) {
+                          final val = double.tryParse(v?.trim() ?? '');
+                          if (val == null || val <= 0) {
+                            return 'Harga wajib > 0';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Buttons
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed:
+                                  saving ? null : () => Navigator.pop(ctx),
+                              style: OutlinedButton.styleFrom(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 13),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              child: const Text('Batal'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: ElevatedButton.icon(
+                              icon: saving
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(Icons.save_outlined, size: 18),
+                              label: Text(
+                                  saving ? 'Menyimpan...' : 'Simpan Harga'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.brown.shade800,
+                                foregroundColor: Colors.white,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 13),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              onPressed: saving
+                                  ? null
+                                  : () async {
+                                      if (!formKey.currentState!.validate()) {
+                                        return;
+                                      }
+                                      setSheet(() => saving = true);
+                                      final provider =
+                                          Provider.of<ProductProvider>(
+                                        context,
+                                        listen: false,
+                                      );
+                                      final success =
+                                          await provider.updateProduct(
+                                        productId: product.id,
+                                        price: double.tryParse(
+                                                priceCtrl.text.trim()) ??
+                                            0,
+                                      );
+                                      setSheet(() => saving = false);
+                                      if (ctx.mounted) Navigator.pop(ctx);
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              success
+                                                  ? 'Harga produk berhasil diperbarui!'
+                                                  : (provider.errorMessage ??
+                                                      'Gagal memperbarui harga.'),
+                                            ),
+                                            backgroundColor: success
+                                                ? Colors.green
+                                                : Colors.red,
+                                          ),
+                                        );
+                                      }
+                                    },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    priceCtrl.dispose();
+  }
+
   // ─── SCAN BARCODE — Bottom Sheet ──────────────────────────────────────────
   Future<void> _scanBarcodeWithCamera(Product product) async {
     final scannedCode = await Navigator.push<String>(
@@ -779,6 +984,7 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
                                     _showScanBarcodeSheet(p),
                                 onAutoGen: () =>
                                     _showAutoGenerateStockSheet(p),
+                                onEditPrice: () => _showEditPriceSheet(p),
                               );
                             },
                           ),
@@ -797,6 +1003,7 @@ class _ProductCard extends StatelessWidget {
   final VoidCallback onScanCamera;
   final VoidCallback onScanManual;
   final VoidCallback onAutoGen;
+  final VoidCallback onEditPrice;
 
   const _ProductCard({
     required this.product,
@@ -804,6 +1011,7 @@ class _ProductCard extends StatelessWidget {
     required this.onScanCamera,
     required this.onScanManual,
     required this.onAutoGen,
+    required this.onEditPrice,
   });
 
   @override
@@ -865,12 +1073,31 @@ class _ProductCard extends StatelessWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(
-                        currencyFormatter.format(product.price),
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                          color: Colors.brown.shade900,
+                      Tooltip(
+                        message: 'Edit harga',
+                        child: InkWell(
+                          onTap: onEditPrice,
+                          borderRadius: BorderRadius.circular(6),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 2),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  currencyFormatter.format(product.price),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                    color: Colors.brown.shade900,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(Icons.edit_outlined,
+                                    size: 13, color: Colors.brown.shade400),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 4),

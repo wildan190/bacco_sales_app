@@ -472,6 +472,18 @@ class ApiService {
     throw Exception(data['message'] ?? 'Gagal membuat produk.');
   }
 
+  Future<Map<String, dynamic>> updateProduct(int productId, Map<String, dynamic> productData) async {
+    final response = await _put(
+      _uri(ApiConstants.product(productId)),
+      body: jsonEncode(productData),
+    );
+    final data = jsonDecode(response.body);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return data['product'];
+    }
+    throw Exception(data['message'] ?? 'Gagal memperbarui produk.');
+  }
+
   Future<Map<String, dynamic>> scanProductBarcode(int productId, String barcode) async {
     final response = await _post(
       _uri(ApiConstants.scanBarcode(productId)),
@@ -716,11 +728,25 @@ class ApiService {
       _uri(ApiConstants.adminUsers),
       forceRefresh: forceRefresh,
     );
-    final data = jsonDecode(response.body);
+    final dynamic data = jsonDecode(response.body);
     if (response.statusCode == 200) {
-      return data['data'] ?? [];
+      if (data is List) {
+        return data;
+      }
+      if (data is Map<String, dynamic>) {
+        if (data['data'] is List) {
+          return data['data'] as List;
+        }
+        if (data['data'] is Map && (data['data'] as Map)['data'] is List) {
+          return (data['data'] as Map)['data'] as List;
+        }
+        if (data['users'] is List) {
+          return data['users'] as List;
+        }
+      }
+      return [];
     }
-    throw Exception(data['message'] ?? 'Gagal memuat user.');
+    throw Exception(data is Map ? (data['message'] ?? 'Gagal memuat user.') : 'Gagal memuat user.');
   }
 
   Future<List<dynamic>> getSalesDropdown({bool forceRefresh = false}) async {
@@ -740,12 +766,33 @@ class ApiService {
       _uri(ApiConstants.adminUsers),
       body: jsonEncode(userData),
     );
-    final data = jsonDecode(response.body);
+    final dynamic data = jsonDecode(response.body);
     if (response.statusCode >= 200 && response.statusCode < 300) {
       _invalidateGetCache();
-      return data['user'];
+      if (data is Map<String, dynamic>) {
+        if (data['user'] is Map<String, dynamic>) {
+          return data['user'] as Map<String, dynamic>;
+        }
+        if (data['data'] is Map<String, dynamic>) {
+          return data['data'] as Map<String, dynamic>;
+        }
+        return data;
+      }
+      return {};
     }
-    throw Exception(data['message'] ?? 'Gagal mendaftarkan sales.');
+    String errorMsg = 'Gagal mendaftarkan user.';
+    if (data is Map<String, dynamic>) {
+      if (data['errors'] != null && data['errors'] is Map) {
+        final errorsMap = data['errors'] as Map;
+        final firstKey = errorsMap.keys.firstOrNull;
+        if (firstKey != null && errorsMap[firstKey] is List && (errorsMap[firstKey] as List).isNotEmpty) {
+          errorMsg = errorsMap[firstKey].first.toString();
+        }
+      } else if (data['message'] != null) {
+        errorMsg = data['message'].toString();
+      }
+    }
+    throw Exception(errorMsg);
   }
 
   Future<Map<String, dynamic>> updateAdminUser(int userId, Map<String, dynamic> userData) async {
