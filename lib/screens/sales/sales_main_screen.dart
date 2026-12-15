@@ -7,6 +7,7 @@ import 'sales_inventory_screen.dart';
 import 'sales_kpi_screen.dart';
 import 'store_list_screen.dart';
 import '../../services/offline_sync_service.dart';
+import '../../widgets/changelog_dialog.dart';
 import '../../widgets/keep_alive_page.dart';
 
 class SalesMainScreen extends StatefulWidget {
@@ -31,6 +32,9 @@ class _SalesMainScreenState extends State<SalesMainScreen> {
   void initState() {
     super.initState();
     _pageController = PageController();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ChangelogDialog.checkAndShow(context);
+    });
   }
 
   @override

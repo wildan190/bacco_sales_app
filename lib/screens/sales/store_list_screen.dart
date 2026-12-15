@@ -6,7 +6,6 @@ import '../../models/visit_schedule.dart';
 import '../../providers/pos_provider.dart';
 import '../../providers/schedule_provider.dart';
 import '../../providers/store_provider.dart';
-import '../../widgets/floating_pagination_pill.dart';
 import '../common/map_location_picker_screen.dart';
 import 'pos_screen.dart';
 import 'route_navigation_screen.dart';
@@ -337,55 +336,79 @@ class _StoreListScreenState extends State<StoreListScreen> {
             ),
           ),
 
-          // Stores List with Floating Pagination Pill
+          // Stores List
           Expanded(
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: storeProvider.isLoading
-                      ? const Center(child: CircularProgressIndicator())
-                      : RefreshIndicator(
-                          onRefresh: () => storeProvider.loadStores(
-                            search: _searchController.text.trim(),
-                            forceRefresh: true,
+            child: storeProvider.isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: () => storeProvider.loadStores(
+                      search: _searchController.text.trim(),
+                      forceRefresh: true,
+                    ),
+                    child: storeProvider.stores.isEmpty
+                        ? const Center(
+                            child: Text('Tidak ada data toko ditemukan.'),
+                          )
+                        : ListView.separated(
+                            cacheExtent: 400,
+                            padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
+                            itemCount: storeProvider.stores.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (context, index) {
+                              final store = storeProvider.stores[index];
+                              return RepaintBoundary(
+                                child: _buildStoreCard(context, store),
+                              );
+                            },
                           ),
-                          child: storeProvider.stores.isEmpty
-                              ? const Center(
-                                  child: Text('Tidak ada data toko ditemukan.'),
-                                )
-                              : ListView.separated(
-                                  cacheExtent: 300,
-                                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 72),
-                                  itemCount: storeProvider.stores.length,
-                                  separatorBuilder: (_, _) =>
-                                      const SizedBox(height: 10),
-                                  itemBuilder: (context, index) {
-                                    final store = storeProvider.stores[index];
-                                    return RepaintBoundary(
-                                      child: _buildStoreCard(context, store),
-                                    );
-                                  },
-                                ),
-                        ),
-                ),
-                // Floating Pagination Pill
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 8,
-                  child: FloatingPaginationPill(
-                    currentPage: storeProvider.currentStorePage,
-                    lastPage: storeProvider.lastStorePage,
-                    total: storeProvider.totalStores,
-                    isLoading: storeProvider.isLoading,
-                    onPageChanged: (newPage) {
-                      storeProvider.goToStorePage(newPage);
-                    },
                   ),
-                ),
-              ],
-            ),
           ),
+          if (storeProvider.lastStorePage > 1)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 6,
+                    offset: const Offset(0, -2),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: storeProvider.currentStorePage > 1
+                        ? () => storeProvider.goToStorePage(storeProvider.currentStorePage - 1)
+                        : null,
+                    icon: const Icon(Icons.chevron_left, size: 18),
+                    label: const Text('Sebelumnya'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                  ),
+                  Text(
+                    'Hal ${storeProvider.currentStorePage} dari ${storeProvider.lastStorePage}',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: storeProvider.currentStorePage < storeProvider.lastStorePage
+                        ? () => storeProvider.goToStorePage(storeProvider.currentStorePage + 1)
+                        : null,
+                    label: const Text('Berikutnya'),
+                    icon: const Icon(Icons.chevron_right, size: 18),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );

@@ -616,26 +616,6 @@ class _SalesInventoryScreenState extends State<SalesInventoryScreen> {
     );
   }
 
-  Widget _headerStat(String label, String value) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(color: Colors.white60, fontSize: 11),
-        ),
-        Text(
-          value,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _bottomStatItem(String label, String value) {
     return Column(
       mainAxisSize: MainAxisSize.min,

@@ -35,8 +35,8 @@ class OfflineSyncService extends ChangeNotifier {
 
   void _startConnectivityMonitoring() {
     _connectivityTimer?.cancel();
-    // Poll connectivity every 5 seconds for fast real-time response
-    _connectivityTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+    // Poll connectivity every 20 seconds to prevent cellular modem battery drain & heat
+    _connectivityTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       checkConnectivity();
     });
   }
@@ -147,5 +147,11 @@ class OfflineSyncService extends ChangeNotifier {
       _pendingCount = await _storage.getPendingQueueCount();
       notifyListeners();
     }
+  }
+
+  @override
+  void dispose() {
+    disposeService();
+    super.dispose();
   }
 }

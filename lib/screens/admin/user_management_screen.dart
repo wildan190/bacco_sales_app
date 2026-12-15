@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/user.dart';
 import '../../services/api_service.dart';
 import '../../widgets/text_editing_controller_scope.dart';
+import '../../widgets/update_dialog.dart';
 
 class UserManagementScreen extends StatefulWidget {
   const UserManagementScreen({super.key});
@@ -668,6 +669,11 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         backgroundColor: Colors.brown.shade900,
         foregroundColor: Colors.white,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.system_update_rounded),
+            tooltip: 'Cek Pembaruan GitHub',
+            onPressed: () => UpdateDialog.checkAndShow(context, manualCheck: true),
+          ),
           IconButton(
             icon: const Icon(Icons.person_add_rounded),
             tooltip: 'Tambah User / Admin / SuperAdmin',

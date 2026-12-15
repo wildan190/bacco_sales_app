@@ -19,7 +19,8 @@ class RouteNavigationScreen extends StatefulWidget {
   State<RouteNavigationScreen> createState() => _RouteNavigationScreenState();
 }
 
-class _RouteNavigationScreenState extends State<RouteNavigationScreen> {
+class _RouteNavigationScreenState extends State<RouteNavigationScreen>
+    with WidgetsBindingObserver {
   final Completer<GoogleMapController> _mapCompleter = Completer();
   // Stable key — prevents RenderPointerListener assertion on setState rebuilds
   final _mapKey = GlobalKey();
@@ -35,6 +36,7 @@ class _RouteNavigationScreenState extends State<RouteNavigationScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final scheduleProvider = Provider.of<ScheduleProvider>(context, listen: false);
       await scheduleProvider.loadSchedules();
@@ -54,7 +56,16 @@ class _RouteNavigationScreenState extends State<RouteNavigationScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Auto-stop GPS stream when app is minimized, screen off, or in background to save battery & prevent overheating
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      _stopDrivingMode();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _stopDrivingMode();
     super.dispose();
   }
@@ -184,7 +195,7 @@ class _RouteNavigationScreenState extends State<RouteNavigationScreen> {
     _positionStreamSub = Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 5, // update every 5 meters moved
+        distanceFilter: 10, // update every 10 meters moved to optimize battery & prevent overheating
       ),
     ).listen((position) {
       if (!mounted) return;

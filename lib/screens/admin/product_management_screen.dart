@@ -975,16 +975,18 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
                                 const SizedBox(height: 8),
                             itemBuilder: (context, index) {
                               final p = productProvider.products[index];
-                              return _ProductCard(
-                                product: p,
-                                currencyFormatter: currencyFormatter,
-                                onScanCamera: () =>
-                                    _scanBarcodeWithCamera(p),
-                                onScanManual: () =>
-                                    _showScanBarcodeSheet(p),
-                                onAutoGen: () =>
-                                    _showAutoGenerateStockSheet(p),
-                                onEditPrice: () => _showEditPriceSheet(p),
+                              return RepaintBoundary(
+                                child: _ProductCard(
+                                  product: p,
+                                  currencyFormatter: currencyFormatter,
+                                  onScanCamera: () =>
+                                      _scanBarcodeWithCamera(p),
+                                  onScanManual: () =>
+                                      _showScanBarcodeSheet(p),
+                                  onAutoGen: () =>
+                                      _showAutoGenerateStockSheet(p),
+                                  onEditPrice: () => _showEditPriceSheet(p),
+                                ),
                               );
                             },
                           ),
@@ -1069,71 +1071,38 @@ class _ProductCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  // Harga + stok badge (kanan atas)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Tooltip(
-                        message: 'Edit harga',
-                        child: InkWell(
-                          onTap: onEditPrice,
-                          borderRadius: BorderRadius.circular(6),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 4, vertical: 2),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  currencyFormatter.format(product.price),
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                    color: Colors.brown.shade900,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Icon(Icons.edit_outlined,
-                                    size: 13, color: Colors.brown.shade400),
-                              ],
-                            ),
+                  // Stok badge (kanan atas)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: stockColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                          color: stockColor.withValues(alpha: 0.4),
+                          width: 0.8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          isLowStock
+                              ? Icons.warning_amber_rounded
+                              : Icons.check_circle_outline,
+                          size: 11,
+                          color: stockColor.shade700,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          'Stok ${product.stock}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: stockColor.shade800,
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: stockColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                              color: stockColor.withValues(alpha: 0.4),
-                              width: 0.8),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              isLowStock
-                                  ? Icons.warning_amber_rounded
-                                  : Icons.check_circle_outline,
-                              size: 11,
-                              color: stockColor.shade700,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              'Stok ${product.stock}',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: stockColor.shade800,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -1142,25 +1111,50 @@ class _ProductCard extends StatelessWidget {
               const Divider(height: 1),
               const SizedBox(height: 10),
 
-              // ── Action Buttons — 3 tombol sejajar ─────────────────────
+              // ── Action Buttons — 4 tombol sejajar ─────────────────────
               Row(
                 children: [
-                  // Scan kamera (ikon only, compact)
+                  // 1. Edit Harga Button
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.edit_outlined, size: 14),
+                      label: Text(
+                        currencyFormatter.format(product.price),
+                        style: const TextStyle(
+                            fontSize: 11, fontWeight: FontWeight.bold),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 8),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                        side: BorderSide(color: Colors.brown.shade400),
+                        foregroundColor: Colors.brown.shade800,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: onEditPrice,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  // 2. Scan Kamera
                   _ActionBtn(
                     icon: Icons.camera_alt_outlined,
                     label: 'Kamera',
                     color: Colors.blueGrey,
                     onTap: onScanCamera,
                   ),
-                  const SizedBox(width: 6),
-                  // Scan manual (flex 1)
+                  const SizedBox(width: 4),
+                  // 3. Scan Manual (+1)
                   Expanded(
                     child: OutlinedButton.icon(
-                      icon: const Icon(Icons.qr_code_scanner, size: 15),
+                      icon: const Icon(Icons.qr_code_scanner, size: 14),
                       label: const Text('Scan +1',
-                          style: TextStyle(fontSize: 12)),
+                          style: TextStyle(fontSize: 11)),
                       style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 8),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(8)),
                         side: BorderSide(color: Colors.brown.shade200),
@@ -1170,15 +1164,16 @@ class _ProductCard extends StatelessWidget {
                       onPressed: onScanManual,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  // Auto-gen (flex 1)
+                  const SizedBox(width: 4),
+                  // 4. Auto-Gen
                   Expanded(
                     child: ElevatedButton.icon(
-                      icon: const Icon(Icons.auto_fix_high, size: 15),
+                      icon: const Icon(Icons.auto_fix_high, size: 14),
                       label: const Text('Auto-Gen',
-                          style: TextStyle(fontSize: 12)),
+                          style: TextStyle(fontSize: 11)),
                       style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 8),
                         backgroundColor: Colors.brown.shade800,
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
