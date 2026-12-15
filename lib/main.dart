@@ -19,10 +19,10 @@ import 'screens/sales/sales_main_screen.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Optimasi Image Cache & Memory Management untuk perangkat low/mid/flagship RAM
-  // Mencegah GC thrashing & OOM pada chipset hemat daya (Unisoc, Helio, Exynos, dsb.)
-  PaintingBinding.instance.imageCache.maximumSize = 100;
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 40 * 1024 * 1024; // 40MB limit
+  // Optimasi RAM untuk Android Go & Low-End devices (1GB - 2GB RAM)
+  // Mencegah Out-Of-Memory (OOM) & Low Memory Killer (LMK) di HP murah ber-RAM kecil.
+  PaintingBinding.instance.imageCache.maximumSize = 60;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 25 * 1024 * 1024; // 25MB limit
 
   // Initialize Google Maps renderer for Android.
   final GoogleMapsFlutterPlatform mapsImplementation =
