@@ -1,0 +1,58 @@
+name: Build and Release Flutter APK
+
+on:
+  push:
+    tags:
+      - 'v*' # Trigger otomatis saat push tag berawalan v (contoh: v1.0.0)
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build APK Release per ABI & Publish to GitHub Releases
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.x'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build APK Split per ABI Release
+        run: flutter build apk --split-per-abi --release
+
+      - name: Upload APKs to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            build/app/outputs/flutter-apk/app-x86_64-release.apk
+          name: Release ${{ github.ref_name }}
+          body: |
+            🚀 **Pembaruan Aplikasi Bacco Sales (Versi ${{ github.ref_name }})**
+            
+            - 🛡️ **Dashboard SuperAdmin**: Manajemen role lengkap (SuperAdmin, Admin, Sales).
+            - 📅 **Rute Kunjungan per Tanggal**: Pemilih tanggal kunjungan untuk sales lapangan.
+            - 🖨️ **Cetak Struk Thermal RPP02N**: Sistem *chunking* byte anti-penolakan printer.
+            - ⚡ **Hemat Baterai & Suhu Dingin**: Lock refresh rate 60Hz, auto-stop GPS background, polling koneksi 20s.
+            - 🔄 **In-App GitHub Update**: Fitur cek pembaruan otomatis dari GitHub Releases.
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
