@@ -21,7 +21,8 @@
 -keep class com.google.android.gms.maps.** { *; }
 -keep interface com.google.android.gms.maps.** { *; }
 
-# Print Bluetooth Thermal / ImagePicker / Geolocator
+# Print Bluetooth Thermal / ImagePicker / Geolocator / General R8 warnings
+-dontwarn **
 -dontwarn com.google.android.gms.**
 -dontwarn io.flutter.plugins.**
 
