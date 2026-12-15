@@ -39,10 +39,16 @@ class VisitSchedule {
 
   factory VisitSchedule.fromJson(Map<String, dynamic> json) {
     return VisitSchedule(
-      id: json['id'] as int,
-      userId: json['user_id'] as int,
+      id: json['id'] is int
+          ? json['id'] as int
+          : int.tryParse(json['id']?.toString() ?? '0') ?? 0,
+      userId: json['user_id'] is int
+          ? json['user_id'] as int
+          : int.tryParse(json['user_id']?.toString() ?? '0') ?? 0,
       userName: json['user_name'] as String?,
-      storeId: json['store_id'] as int,
+      storeId: json['store_id'] is int
+          ? json['store_id'] as int
+          : int.tryParse(json['store_id']?.toString() ?? '0') ?? 0,
       storeName: (json['store_name'] ?? 'Toko') as String,
       storeAddress: (json['store_address'] ?? '') as String,
       storeLatitude: json['store_latitude'] != null
@@ -53,7 +59,9 @@ class VisitSchedule {
           : null,
       storePhone: json['store_phone'] as String?,
       scheduledDate: (json['scheduled_date'] ?? '') as String,
-      sequence: (json['sequence'] ?? 1) as int,
+      sequence: json['sequence'] is int
+          ? json['sequence'] as int
+          : int.tryParse(json['sequence']?.toString() ?? '1') ?? 1,
       status: (json['status'] ?? 'pending') as String,
       isCompleted: json['is_completed'] == true || json['status'] == 'completed',
       notes: json['notes'] as String?,
