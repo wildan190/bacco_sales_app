@@ -20,8 +20,8 @@ class GithubUpdateInfo {
 }
 
 class GithubUpdateService {
-  // Repository GitHub untuk project ini (bisa disesuaikan)
-  static const String owner = 'wildanbelfiore';
+  // Repository GitHub resmi untuk project ini
+  static const String owner = 'wildan190';
   static const String repo = 'bacco_sales_app';
 
   static Future<GithubUpdateInfo?> checkForUpdate() async {
@@ -41,17 +41,25 @@ class GithubUpdateService {
         final body = data['body']?.toString() ?? 'Pembaruan baru tersedia.';
         final htmlUrl = data['html_url']?.toString() ?? '';
 
-        // Cari file .apk di assets release dari GitHub Actions
+        // Cari file .apk di assets release dari GitHub Actions (utamakan arm64-v8a untuk HP modern)
         String? apkUrl;
         final assets = data['assets'] as List<dynamic>? ?? [];
         for (final asset in assets) {
           final assetName = asset['name']?.toString().toLowerCase() ?? '';
-          if (assetName.endsWith('.apk')) {
+          if (assetName.contains('arm64-v8a') && assetName.endsWith('.apk')) {
             apkUrl = asset['browser_download_url']?.toString();
             break;
           }
         }
-        // Fallback ke halaman release GitHub jika tidak ada asset APK langsung
+        if (apkUrl == null) {
+          for (final asset in assets) {
+            final assetName = asset['name']?.toString().toLowerCase() ?? '';
+            if (assetName.endsWith('.apk')) {
+              apkUrl = asset['browser_download_url']?.toString();
+              break;
+            }
+          }
+        }
         apkUrl ??= htmlUrl;
 
         return GithubUpdateInfo(
