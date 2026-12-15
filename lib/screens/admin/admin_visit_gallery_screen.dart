@@ -624,6 +624,7 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                   },
                   child: ListView.separated(
                     controller: _scrollController,
+                    cacheExtent: 400,
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     itemCount: visits.length + (storeProvider.isLoadingMoreVisits ? 1 : 0),
                     separatorBuilder: (context, index) => const SizedBox(height: 12),
@@ -640,7 +641,9 @@ class _AdminVisitGalleryScreenState extends State<AdminVisitGalleryScreen> {
                         );
                       }
                       final visit = visits[index];
-                      return _buildVisitCard(visit);
+                      return RepaintBoundary(
+                        child: _buildVisitCard(visit),
+                      );
                     },
                   ),
                 );

@@ -8,16 +8,24 @@
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
 
+    <!-- Memory & Hardware Acceleration flags for heterogeneous CPU cores (big.LITTLE) -->
+    <uses-feature android:glEsVersion="0x00020000" android:required="true"/>
+
     <application
         android:label="Bacco Kanvas"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:hardwareAccelerated="true"
         android:largeHeap="true"
+        android:allowBackup="false"
         android:usesCleartextTraffic="true">
         <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="AIzaSyDjuJ1AoQF2MXiQuGvEWQELNtaVL4eH0zc" />
+        <!-- RenderThread priority optimization for Qualcomm Adreno / ARM Mali / PowerVR GPUs -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

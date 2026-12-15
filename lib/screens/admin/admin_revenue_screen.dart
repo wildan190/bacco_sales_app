@@ -190,10 +190,6 @@ class _AdminRevenueScreenState extends State<AdminRevenueScreen> {
             onPressed: _showSetTargetModal,
           ),
           IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: () => kpiProvider.loadAdminDashboard(forceRefresh: true),
-          ),
-          IconButton(
             icon: const Icon(Icons.logout),
             onPressed: () => authProvider.logout(),
           ),

@@ -3,6 +3,8 @@ import '../models/order.dart';
 import '../models/product.dart';
 import '../models/store.dart';
 import '../services/api_service.dart';
+import '../services/local_storage_service.dart';
+import '../services/offline_sync_service.dart';
 
 class PosProvider extends ChangeNotifier {
   final ApiService _apiService = ApiService();
@@ -138,7 +140,7 @@ class PosProvider extends ChangeNotifier {
   Future<Map<String, dynamic>?> checkout() async {
     final selectedStore = _selectedStore;
     final total = subtotal;
-    final cashPaid = total;
+    final cashPaid = _cashPaid > 0 ? _cashPaid : total;
     final itemsPayload = _cart.entries
         .map((entry) => {
               'product_id': entry.key.id,
@@ -182,10 +184,102 @@ class PosProvider extends ChangeNotifier {
         'receipt': receipt,
       };
     } catch (e) {
-      _errorMessage = e.toString().replaceAll('Exception: ', '');
-      _isLoading = false;
-      notifyListeners();
-      return null;
+      // Offline fallback: create offline order, deduct local carried stock, enqueue order
+      try {
+        final timestamp = DateTime.now().millisecondsSinceEpoch;
+        final clientUuid = 'order_${timestamp}_${selectedStore.id}';
+        final invoiceNumber = 'INV-OFFLINE-$timestamp';
+        final nowStr = DateTime.now().toIso8601String().replaceAll('T', ' ').substring(0, 19);
+
+        final offlineOrderMap = {
+          'client_uuid': clientUuid,
+          'invoice_number': invoiceNumber,
+          'store_id': selectedStore.id,
+          'cash_paid': cashPaid,
+          'payment_method': 'cash',
+          'created_at': nowStr,
+          'items': itemsPayload,
+        };
+
+        // 1. Enqueue offline order
+        await LocalStorageService().enqueueOrder(offlineOrderMap);
+        OfflineSyncService().markOffline();
+
+        // 2. Deduct local carried inventory stock
+        for (final entry in _cart.entries) {
+          final product = entry.key;
+          final qty = entry.value;
+          final idx = _carriedProducts.indexWhere((p) => p.id == product.id);
+          if (idx != -1) {
+            final currentStock = _carriedProducts[idx].stock;
+            final newStock = (currentStock - qty).clamp(0, 999999);
+            _carriedProducts[idx] = _carriedProducts[idx].copyWith(stock: newStock);
+          }
+        }
+
+        // 3. Build printable receipt payload
+        final receipt = {
+          'header': {
+            'title': 'BACCO SALES (OFFLINE)',
+            'invoice_number': invoiceNumber,
+            'date': nowStr,
+            'store_name': selectedStore.name,
+            'store_address': selectedStore.address,
+          },
+          'items': _cart.entries
+              .map((e) => {
+                    'name': e.key.name,
+                    'qty': e.value,
+                    'price': e.key.price,
+                    'subtotal': e.key.price * e.value,
+                  })
+              .toList(),
+          'summary': {
+            'total': total,
+            'cash_paid': cashPaid,
+            'change_due': changeDue,
+          },
+          'footer': 'Terima kasih (Transaksi Offline)',
+        };
+
+        // 4. Build offline Order model object
+        final offlineOrder = Order(
+          id: 0,
+          userId: 0,
+          invoiceNumber: invoiceNumber,
+          storeId: selectedStore.id,
+          storeName: selectedStore.name,
+          totalAmount: total,
+          cashPaid: cashPaid,
+          changeDue: changeDue,
+          paymentMethod: 'cash',
+          createdAt: nowStr,
+          items: _cart.entries
+              .map((entry) => OrderItem(
+                    id: 0,
+                    productId: entry.key.id,
+                    productName: entry.key.name,
+                    quantity: entry.value,
+                    unitPrice: entry.key.price,
+                    subtotal: entry.key.price * entry.value,
+                  ))
+              .toList(),
+        );
+
+        clearCart();
+        _isLoading = false;
+        notifyListeners();
+
+        return {
+          'order': offlineOrder,
+          'receipt': receipt,
+        };
+      } catch (offlineErr) {
+        _errorMessage = offlineErr.toString().replaceAll('Exception: ', '');
+        _isLoading = false;
+        notifyListeners();
+        return null;
+      }
     }
   }
 }

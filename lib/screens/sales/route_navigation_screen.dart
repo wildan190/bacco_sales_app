@@ -19,8 +19,11 @@ class RouteNavigationScreen extends StatefulWidget {
   State<RouteNavigationScreen> createState() => _RouteNavigationScreenState();
 }
 
-class _RouteNavigationScreenState extends State<RouteNavigationScreen> {
+class _RouteNavigationScreenState extends State<RouteNavigationScreen>
+    with WidgetsBindingObserver {
   final Completer<GoogleMapController> _mapCompleter = Completer();
+  // Stable key — prevents RenderPointerListener assertion on setState rebuilds
+  final _mapKey = GlobalKey();
   VisitSchedule? _activeSchedule;
   Set<Polyline> _polylines = {};
   Set<Marker> _markers = {};
@@ -33,6 +36,7 @@ class _RouteNavigationScreenState extends State<RouteNavigationScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final scheduleProvider = Provider.of<ScheduleProvider>(context, listen: false);
       await scheduleProvider.loadSchedules();
@@ -52,7 +56,16 @@ class _RouteNavigationScreenState extends State<RouteNavigationScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Auto-stop GPS stream when app is minimized, screen off, or in background to save battery & prevent overheating
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      _stopDrivingMode();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _stopDrivingMode();
     super.dispose();
   }
@@ -182,7 +195,7 @@ class _RouteNavigationScreenState extends State<RouteNavigationScreen> {
     _positionStreamSub = Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 5, // update every 5 meters moved
+        distanceFilter: 10, // update every 10 meters moved to optimize battery & prevent overheating
       ),
     ).listen((position) {
       if (!mounted) return;
@@ -333,21 +346,24 @@ class _RouteNavigationScreenState extends State<RouteNavigationScreen> {
       body: Stack(
         children: [
           // ── 1. EMBEDDED GOOGLE MAP ───────────────────────────────────────
-          GoogleMap(
-            initialCameraPosition: CameraPosition(
-              target: initialTarget,
-              zoom: 14,
+          RepaintBoundary(
+            key: _mapKey,
+            child: GoogleMap(
+              initialCameraPosition: CameraPosition(
+                target: initialTarget,
+                zoom: 14,
+              ),
+              myLocationEnabled: true,
+              myLocationButtonEnabled: false,
+              zoomControlsEnabled: false,
+              polylines: _polylines,
+              markers: _markers,
+              onMapCreated: (ctrl) {
+                if (!_mapCompleter.isCompleted) {
+                  _mapCompleter.complete(ctrl);
+                }
+              },
             ),
-            myLocationEnabled: true,
-            myLocationButtonEnabled: false,
-            zoomControlsEnabled: false,
-            polylines: _polylines,
-            markers: _markers,
-            onMapCreated: (ctrl) {
-              if (!_mapCompleter.isCompleted) {
-                _mapCompleter.complete(ctrl);
-              }
-            },
           ),
 
           // ── 2. TOP HUD: NORMAL MODE vs DRIVING MODE ──────────────────────
@@ -369,13 +385,16 @@ class _RouteNavigationScreenState extends State<RouteNavigationScreen> {
                       ],
                     ),
                     child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                      mainAxisSize: MainAxisSize.max,
                       children: [
                         const Icon(Icons.route, color: Colors.amber, size: 16),
                         const SizedBox(width: 8),
-                        Text(
-                          'Rute Hari Ini: ${scheduleProvider.completedCount} dari ${scheduleProvider.totalCount} Toko Selesai',
-                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                        Flexible(
+                          child: Text(
+                            'Rute Hari Ini: ${scheduleProvider.completedCount} dari ${scheduleProvider.totalCount} Toko Selesai',
+                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                     ),
@@ -603,7 +622,9 @@ class _RouteNavigationScreenState extends State<RouteNavigationScreen> {
                           if (activeStore?.photoUrl == null) ...[
                             // Header Row when no photo
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
+                                // Stop badge
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
@@ -618,7 +639,7 @@ class _RouteNavigationScreenState extends State<RouteNavigationScreen> {
                                     ),
                                   ),
                                   child: Text(
-                                    'Stop #${_activeSchedule!.sequence}',
+                                    '#${_activeSchedule!.sequence}',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.bold,
@@ -629,18 +650,30 @@ class _RouteNavigationScreenState extends State<RouteNavigationScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
+                                // Nama toko
                                 Expanded(
                                   child: Text(
                                     _activeSchedule!.storeName,
-                                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                                     overflow: TextOverflow.ellipsis,
+                                    maxLines: 1,
                                   ),
                                 ),
-                                if (_activeSchedule!.isCompleted)
-                                  const Chip(
-                                    label: Text('Selesai ✅', style: TextStyle(fontSize: 11)),
-                                    backgroundColor: Color(0xFFE8F5E9),
+                                if (_activeSchedule!.isCompleted) ...[ 
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: Colors.green.shade50,
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(color: Colors.green.shade300),
+                                    ),
+                                    child: Text(
+                                      'Selesai ✅',
+                                      style: TextStyle(fontSize: 11, color: Colors.green.shade800, fontWeight: FontWeight.bold),
+                                    ),
                                   ),
+                                ],
                               ],
                             ),
                             const SizedBox(height: 6),

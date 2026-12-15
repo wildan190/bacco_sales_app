@@ -153,7 +153,7 @@ class _StoreManagementScreenState extends State<StoreManagementScreen> {
                     child: storeProvider.stores.isEmpty
                         ? const Center(child: Text('Belum ada data toko.'))
                         : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
                             itemCount: storeProvider.stores.length,
                             separatorBuilder: (_, _) =>
                                 const SizedBox(height: 8),
@@ -168,6 +168,51 @@ class _StoreManagementScreenState extends State<StoreManagementScreen> {
                           ),
                   ),
           ),
+          if (storeProvider.lastStorePage > 1)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 6,
+                    offset: const Offset(0, -2),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: storeProvider.currentStorePage > 1
+                        ? () => storeProvider.goToStorePage(storeProvider.currentStorePage - 1)
+                        : null,
+                    icon: const Icon(Icons.chevron_left, size: 18),
+                    label: const Text('Sebelumnya'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                  ),
+                  Text(
+                    'Hal ${storeProvider.currentStorePage} dari ${storeProvider.lastStorePage}',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: storeProvider.currentStorePage < storeProvider.lastStorePage
+                        ? () => storeProvider.goToStorePage(storeProvider.currentStorePage + 1)
+                        : null,
+                    label: const Text('Berikutnya'),
+                    icon: const Icon(Icons.chevron_right, size: 18),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );

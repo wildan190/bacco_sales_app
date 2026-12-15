@@ -68,6 +68,26 @@ class ProductProvider extends ChangeNotifier {
     }
   }
 
+  Future<bool> updateProduct({
+    required int productId,
+    required double price,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await _apiService.updateProduct(productId, {'price': price});
+      await loadProducts();
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString().replaceAll('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
   Future<bool> scanBarcode(int productId, String barcode) async {
     _isLoading = true;
     _errorMessage = null;

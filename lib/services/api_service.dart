@@ -1,356 +1,128 @@
-import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart' show kDebugMode, kReleaseMode;
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-import '../config/api_constants.dart';
-import 'expiring_memory_cache.dart';
 
+import 'api/api_client.dart';
+import 'api/auth_api.dart';
+import 'api/inventory_api.dart';
+import 'api/kpi_api.dart';
+import 'api/order_api.dart';
+import 'api/product_api.dart';
+import 'api/schedule_api.dart';
+import 'api/store_api.dart';
+import 'api/user_api.dart';
+import 'api/visit_api.dart';
+
+/// Facade pattern for API Services.
+/// Delegates domain requests to modular API clients (`AuthApi`, `StoreApi`, `ProductApi`, etc.)
+/// ensuring Clean Architecture and Single Responsibility Principle (SRP).
 class ApiService {
   static final ApiService _instance = ApiService._internal();
   factory ApiService() => _instance;
   ApiService._internal();
 
-  String? _token;
-  String _baseUrl = ApiConstants.defaultBaseUrl;
-  final ExpiringMemoryCache<http.Response> _getResponseCache =
-      ExpiringMemoryCache(
-        ttl: _getCacheTtl,
-        maxEntries: _maxCachedGetResponses,
-      );
-  int _authCacheScope = 0;
+  final ApiClient _client = ApiClient();
+  final AuthApi _authApi = AuthApi();
+  final StoreApi _storeApi = StoreApi();
+  final ProductApi _productApi = ProductApi();
+  final VisitApi _visitApi = VisitApi();
+  final OrderApi _orderApi = OrderApi();
+  final KpiApi _kpiApi = KpiApi();
+  final UserApi _userApi = UserApi();
+  final ScheduleApi _scheduleApi = ScheduleApi();
+  final InventoryApi _inventoryApi = InventoryApi();
 
-  String get baseUrl => _baseUrl;
-  String? get token => _token;
+  String get baseUrl => _client.baseUrl;
+  String? get token => _client.token;
 
-  static const Duration _timeout = Duration(seconds: 15);
-  static const Duration _uploadTimeout = Duration(seconds: 90);
-  static const Duration _getCacheTtl = Duration(seconds: 30);
-  static const int _maxCachedGetResponses = 24;
-  static const int _maxCachedResponseBytes = 256 * 1024;
+  Future<void> init() => _client.init();
+  Future<void> setBaseUrl(String url) => _client.setBaseUrl(url);
+  Future<void> setToken(String? token) => _client.setToken(token);
 
-  Future<void> init() async {
-    final prefs = await SharedPreferences.getInstance();
-    _token = prefs.getString('auth_token');
-    final savedBaseUrl = prefs.getString('api_base_url');
+  // --- Auth Domain ---
+  Future<Map<String, dynamic>> login(String email, String password) =>
+      _authApi.login(email, password);
 
-    if (kReleaseMode || !kDebugMode) {
-      // In release mode, default to productionBaseUrl.
-      // If saved URL is empty, localhost, or emulator loopback, force productionBaseUrl.
-      if (savedBaseUrl == null ||
-          savedBaseUrl.isEmpty ||
-          savedBaseUrl.contains('localhost') ||
-          savedBaseUrl.contains('127.0.0.1') ||
-          savedBaseUrl.contains('10.0.2.2')) {
-        _baseUrl = ApiConstants.productionBaseUrl;
-      } else {
-        _baseUrl = savedBaseUrl;
-      }
-    } else {
-      if (savedBaseUrl != null && savedBaseUrl.isNotEmpty) {
-        _baseUrl = savedBaseUrl;
-      }
-    }
-  }
+  Future<void> logout() => _authApi.logout();
 
-  Future<void> setBaseUrl(String url) async {
-    final normalizedUrl = url.endsWith('/')
-        ? url.substring(0, url.length - 1)
-        : url;
-    if (_baseUrl != normalizedUrl) {
-      _baseUrl = normalizedUrl;
-      _authCacheScope++;
-      _invalidateGetCache();
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('api_base_url', _baseUrl);
-  }
+  Future<Map<String, dynamic>> getMe({bool forceRefresh = false}) =>
+      _authApi.getMe(forceRefresh: forceRefresh);
 
-  Future<void> setToken(String? token) async {
-    if (_token != token) {
-      _authCacheScope++;
-      _invalidateGetCache();
-    }
-    _token = token;
-    final prefs = await SharedPreferences.getInstance();
-    if (token == null) {
-      await prefs.remove('auth_token');
-    } else {
-      await prefs.setString('auth_token', token);
-    }
-  }
+  Future<bool> pingServer() => _authApi.pingServer();
 
-  Map<String, String> _headers({bool isMultipart = false}) {
-    final map = <String, String>{
-      'Accept': 'application/json',
-    };
-    if (!isMultipart) {
-      map['Content-Type'] = 'application/json';
-    }
-    if (_token != null) {
-      map['Authorization'] = 'Bearer $_token';
-    }
-    return map;
-  }
+  Future<Map<String, dynamic>> syncOfflineData(Map<String, dynamic> payload) =>
+      _authApi.syncOfflineData(payload);
 
-  Uri _uri(String endpoint, [Map<String, dynamic>? queryParameters]) {
-    final cleanEndpoint = endpoint.startsWith('/') ? endpoint : '/$endpoint';
-    var full = '$_baseUrl$cleanEndpoint';
-    if (queryParameters != null && queryParameters.isNotEmpty) {
-      final query = queryParameters.entries
-          .where((e) => e.value != null)
-          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value.toString())}')
-          .join('&');
-      if (query.isNotEmpty) {
-        full += '?$query';
-      }
-    }
-    return Uri.parse(full);
-  }
-
-  // --- Timeout-wrapped HTTP helpers ---
-  Future<http.Response> _get(
-    Uri uri, {
-    bool forceRefresh = false,
-  }) async {
-    final cacheKey = '$_authCacheScope|$uri';
-    return _getResponseCache.getOrLoad(
-      cacheKey,
-      load: () => http.get(uri, headers: _headers()).timeout(_timeout),
-      forceRefresh: forceRefresh,
-      shouldCache: (response) =>
-          response.statusCode == 200 &&
-          response.bodyBytes.length <= _maxCachedResponseBytes,
-    );
-  }
-
-  void _invalidateGetCache() {
-    _getResponseCache.clear();
-  }
-
-  Future<http.Response> _post(Uri uri, {Object? body}) async {
-    final response = await http
-        .post(uri, headers: _headers(), body: body)
-        .timeout(_timeout);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      _invalidateGetCache();
-    }
-    return response;
-  }
-
-  Future<http.Response> _put(Uri uri, {Object? body}) async {
-    final response = await http
-        .put(uri, headers: _headers(), body: body)
-        .timeout(_timeout);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      _invalidateGetCache();
-    }
-    return response;
-  }
-
-  Future<http.Response> _delete(Uri uri) async {
-    final response = await http.delete(uri, headers: _headers()).timeout(_timeout);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      _invalidateGetCache();
-    }
-    return response;
-  }
-
-  // --- Auth ---
-  Future<Map<String, dynamic>> login(String email, String password) async {
-    final response = await _post(
-      _uri(ApiConstants.login),
-      body: jsonEncode({
-        'email': email,
-        'password': password,
-        'device_name': 'flutter_bacco_app',
-      }),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      await setToken(data['token']);
-      return data;
-    }
-    throw Exception(data['message'] ?? 'Login gagal.');
-  }
-
-  Future<void> logout() async {
-    try {
-      await _post(_uri(ApiConstants.logout));
-    } catch (_) {}
-    await setToken(null);
-  }
-
-  Future<Map<String, dynamic>> getMe({bool forceRefresh = false}) async {
-    final response = await _get(
-      _uri(ApiConstants.me),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data['user'];
-    }
-    throw Exception(data['message'] ?? 'Gagal mengambil profil.');
-  }
-
-  // --- Stores ---
+  // --- Stores Domain ---
   Future<List<dynamic>> getStores({
     String? search,
     bool forceRefresh = false,
-  }) async {
-    final response = await _get(
-      _uri(ApiConstants.stores, {'all': '1', 'search': search}),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data['data'] ?? [];
-    }
-    throw Exception(data['message'] ?? 'Gagal memuat toko.');
-  }
+  }) =>
+      _storeApi.getStores(search: search, forceRefresh: forceRefresh);
 
-  String _multipartFieldValue(dynamic value) {
-    if (value is bool) {
-      return value ? '1' : '0';
-    }
-    return value.toString();
-  }
+  Future<Map<String, dynamic>> getStoresPaginated({
+    int page = 1,
+    int perPage = 20,
+    String? search,
+    bool forceRefresh = false,
+  }) =>
+      _storeApi.getStoresPaginated(
+        page: page,
+        perPage: perPage,
+        search: search,
+        forceRefresh: forceRefresh,
+      );
 
   Future<Map<String, dynamic>> createStore(
     Map<String, dynamic> storeData, {
     File? photoFile,
-  }) async {
-    if (photoFile != null) {
-      final request = http.MultipartRequest('POST', _uri(ApiConstants.stores));
-      request.headers.addAll(_headers(isMultipart: true));
-      storeData.forEach((key, value) {
-        if (value != null) request.fields[key] = _multipartFieldValue(value);
-      });
-      request.files.add(await http.MultipartFile.fromPath('photo', photoFile.path));
-      final streamed = await request.send().timeout(_uploadTimeout);
-      final res = await http.Response.fromStream(streamed);
-      final data = jsonDecode(res.body);
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        _invalidateGetCache();
-        return data['store'];
-      }
-      throw Exception(data['message'] ?? 'Gagal menyimpan toko.');
-    }
-    final response = await _post(
-      _uri(ApiConstants.stores),
-      body: jsonEncode(storeData),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return data['store'];
-    }
-    throw Exception(data['message'] ?? 'Gagal menyimpan toko.');
-  }
+  }) =>
+      _storeApi.createStore(storeData, photoFile: photoFile);
 
   Future<Map<String, dynamic>> updateStore(
     int storeId,
     Map<String, dynamic> storeData, {
     File? photoFile,
-  }) async {
-    final uri = _uri('${ApiConstants.stores}/$storeId');
-    if (photoFile != null) {
-      // Use POST to the same update endpoint (supports multipart)
-      final request = http.MultipartRequest('POST', uri);
-      request.headers.addAll(_headers(isMultipart: true));
-      storeData.forEach((key, value) {
-        if (value != null) request.fields[key] = _multipartFieldValue(value);
-      });
-      request.files.add(await http.MultipartFile.fromPath('photo', photoFile.path));
-      final streamed = await request.send().timeout(_uploadTimeout);
-      final res = await http.Response.fromStream(streamed);
-      final data = jsonDecode(res.body);
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        _invalidateGetCache();
-        return data['store'];
-      }
-      throw Exception(data['message'] ?? 'Gagal memperbarui toko.');
-    }
-    final response = await _put(uri, body: jsonEncode(storeData));
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return data['store'];
-    }
-    throw Exception(data['message'] ?? 'Gagal memperbarui toko.');
-  }
+  }) =>
+      _storeApi.updateStore(storeId, storeData, photoFile: photoFile);
 
-  Future<void> deleteStore(int storeId) async {
-    final response = await _delete(_uri('${ApiConstants.stores}/$storeId'));
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return;
-    }
-    String message = 'Gagal menghapus toko.';
-    try {
-      final data = jsonDecode(response.body);
-      if (data is Map && data['message'] is String) {
-        message = data['message'] as String;
-      }
-    } catch (_) {}
-    throw Exception(message);
-  }
+  Future<void> deleteStore(int storeId) => _storeApi.deleteStore(storeId);
 
-  // --- Products ---
+  // --- Products Domain ---
   Future<List<dynamic>> getProducts({
     String? search,
     bool inStock = false,
     bool forceRefresh = false,
-  }) async {
-    final response = await _get(
-      _uri(ApiConstants.products, {
-        'all': '1',
-        'search': search,
-        'in_stock': inStock ? '1' : null,
-      }),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data['data'] ?? [];
-    }
-    throw Exception(data['message'] ?? 'Gagal memuat produk.');
-  }
+  }) =>
+      _productApi.getProducts(
+        search: search,
+        inStock: inStock,
+        forceRefresh: forceRefresh,
+      );
 
-  Future<Map<String, dynamic>> createProduct(Map<String, dynamic> productData) async {
-    final response = await _post(
-      _uri(ApiConstants.products),
-      body: jsonEncode(productData),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return data['product'];
-    }
-    throw Exception(data['message'] ?? 'Gagal membuat produk.');
-  }
+  Future<Map<String, dynamic>> createProduct(
+    Map<String, dynamic> productData,
+  ) =>
+      _productApi.createProduct(productData);
 
-  Future<Map<String, dynamic>> scanProductBarcode(int productId, String barcode) async {
-    final response = await _post(
-      _uri(ApiConstants.scanBarcode(productId)),
-      body: jsonEncode({'barcode': barcode}),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data;
-    }
-    throw Exception(data['message'] ?? 'Gagal scan barcode.');
-  }
+  Future<Map<String, dynamic>> updateProduct(
+    int productId,
+    Map<String, dynamic> productData,
+  ) =>
+      _productApi.updateProduct(productId, productData);
 
-  Future<Map<String, dynamic>> generateProductStock(int productId, int quantity, {String? prefix}) async {
-    final response = await _post(
-      _uri(ApiConstants.generateStock(productId)),
-      body: jsonEncode({'quantity': quantity, 'prefix': prefix}),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data;
-    }
-    throw Exception(data['message'] ?? 'Gagal generate barcode.');
-  }
+  Future<Map<String, dynamic>> scanProductBarcode(
+    int productId,
+    String barcode,
+  ) =>
+      _productApi.scanProductBarcode(productId, barcode);
 
-  // --- Store Visits ---
+  Future<Map<String, dynamic>> generateProductStock(
+    int productId,
+    int quantity, {
+    String? prefix,
+  }) =>
+      _productApi.generateProductStock(productId, quantity, prefix: prefix);
+
+  // --- Store Visits Domain ---
   Future<List<dynamic>> getVisits({
     int? storeId,
     int? userId,
@@ -360,21 +132,18 @@ class ApiService {
     int? perPage,
     int? page,
     bool forceRefresh = false,
-  }) async {
-    final res = await getVisitsPaginated(
-      storeId: storeId,
-      userId: userId,
-      date: date,
-      search: search,
-      hasPhoto: hasPhoto,
-      perPage: perPage,
-      page: page,
-      forceRefresh: forceRefresh,
-    );
-    return res['data'] as List<dynamic>? ?? [];
-  }
+  }) =>
+      _visitApi.getVisits(
+        storeId: storeId,
+        userId: userId,
+        date: date,
+        search: search,
+        hasPhoto: hasPhoto,
+        perPage: perPage,
+        page: page,
+        forceRefresh: forceRefresh,
+      );
 
-  /// Paginated Visits (for Infinite Scroll & Caching)
   Future<Map<String, dynamic>> getVisitsPaginated({
     int? storeId,
     int? userId,
@@ -384,28 +153,17 @@ class ApiService {
     int? perPage,
     int? page,
     bool forceRefresh = false,
-  }) async {
-    final response = await _get(
-      _uri(ApiConstants.visits, {
-        'store_id': storeId,
-        'user_id': userId,
-        'date': date,
-        'search': search,
-        'has_photo': hasPhoto == true ? '1' : null,
-        'per_page': perPage,
-        'page': page,
-      }),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return {
-        'data': data['data'] ?? [],
-        'meta': data['meta'] ?? {},
-      };
-    }
-    throw Exception(data['message'] ?? 'Gagal memuat kunjungan.');
-  }
+  }) =>
+      _visitApi.getVisitsPaginated(
+        storeId: storeId,
+        userId: userId,
+        date: date,
+        search: search,
+        hasPhoto: hasPhoto,
+        perPage: perPage,
+        page: page,
+        forceRefresh: forceRefresh,
+      );
 
   Future<Map<String, dynamic>> recordVisit({
     required int storeId,
@@ -414,61 +172,31 @@ class ApiService {
     String? notes,
     double? latitude,
     double? longitude,
-  }) async {
-    if (photoFile != null) {
-      final request = http.MultipartRequest('POST', _uri(ApiConstants.visits));
-      request.headers.addAll(_headers(isMultipart: true));
-      request.fields['store_id'] = storeId.toString();
-      if (notes != null) request.fields['notes'] = notes;
-      if (latitude != null) request.fields['latitude'] = latitude.toString();
-      if (longitude != null) request.fields['longitude'] = longitude.toString();
-
-      request.files.add(await http.MultipartFile.fromPath('photo', photoFile.path));
-
-      final streamed = await request.send().timeout(_uploadTimeout);
-      final res = await http.Response.fromStream(streamed);
-      final data = jsonDecode(res.body);
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        _invalidateGetCache();
-        return data['visit'];
-      }
-      throw Exception(data['message'] ?? 'Gagal mencatat kunjungan.');
-    } else {
-      final response = await _post(
-        _uri(ApiConstants.visits),
-        body: jsonEncode({
-          'store_id': storeId,
-          'photo_base64': photoBase64,
-          'notes': notes,
-          'latitude': latitude,
-          'longitude': longitude,
-        }),
+  }) =>
+      _visitApi.recordVisit(
+        storeId: storeId,
+        photoFile: photoFile,
+        photoBase64: photoBase64,
+        notes: notes,
+        latitude: latitude,
+        longitude: longitude,
       );
-      final data = jsonDecode(response.body);
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        return data['visit'];
-      }
-      throw Exception(data['message'] ?? 'Gagal mencatat kunjungan.');
-    }
-  }
 
-  // --- Orders & POS ---
+  // --- Orders & POS Domain ---
   Future<List<dynamic>> getOrders({
     int? page,
     int? perPage,
     String? search,
     String? date,
     bool forceRefresh = false,
-  }) async {
-    final res = await getOrdersPaginated(
-      page: page,
-      perPage: perPage,
-      search: search,
-      date: date,
-      forceRefresh: forceRefresh,
-    );
-    return res['data'] as List<dynamic>? ?? [];
-  }
+  }) =>
+      _orderApi.getOrders(
+        page: page,
+        perPage: perPage,
+        search: search,
+        date: date,
+        forceRefresh: forceRefresh,
+      );
 
   Future<Map<String, dynamic>> getOrdersPaginated({
     int? page,
@@ -476,295 +204,136 @@ class ApiService {
     String? search,
     String? date,
     bool forceRefresh = false,
-  }) async {
-    final response = await _get(
-      _uri(ApiConstants.orders, {
-        'page': page,
-        'per_page': perPage,
-        'search': search,
-        'date': date,
-      }),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return {
-        'data': data['data'] ?? [],
-        'meta': data['meta'] ?? {},
-      };
-    }
-    throw Exception(data['message'] ?? 'Gagal memuat transaksi.');
-  }
+  }) =>
+      _orderApi.getOrdersPaginated(
+        page: page,
+        perPage: perPage,
+        search: search,
+        date: date,
+        forceRefresh: forceRefresh,
+      );
 
-  Future<Map<String, dynamic>> createOrder(Map<String, dynamic> orderPayload) async {
-    final response = await _post(
-      _uri(ApiConstants.orders),
-      body: jsonEncode(orderPayload),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return data;
-    }
-    throw Exception(data['message'] ?? 'Gagal menyelesaikan transaksi.');
-  }
+  Future<Map<String, dynamic>> createOrder(
+    Map<String, dynamic> orderPayload,
+  ) =>
+      _orderApi.createOrder(orderPayload);
 
   Future<Map<String, dynamic>> getReceipt(
     int orderId, {
     bool forceRefresh = false,
-  }) async {
-    final response = await _get(
-      _uri(ApiConstants.orderReceipt(orderId)),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data['receipt'];
-    }
-    throw Exception(data['message'] ?? 'Gagal memuat struk.');
-  }
+  }) =>
+      _orderApi.getReceipt(orderId, forceRefresh: forceRefresh);
 
-  // --- KPI & Reports ---
-  Future<Map<String, dynamic>> getSalesKpi({bool forceRefresh = false}) async {
-    final response = await _get(
-      _uri(ApiConstants.salesMyTarget),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data['kpi'];
-    }
-    throw Exception(data['message'] ?? 'Gagal memuat data KPI.');
-  }
+  // --- KPI & Reports Domain ---
+  Future<Map<String, dynamic>> getSalesKpi({bool forceRefresh = false}) =>
+      _kpiApi.getSalesKpi(forceRefresh: forceRefresh);
 
   Future<Map<String, dynamic>> getAdminRevenueReport({
     int? month,
     int? year,
     bool forceRefresh = false,
-  }) async {
-    final response = await _get(
-      _uri(ApiConstants.adminRevenue, {'month': month, 'year': year}),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data;
-    }
-    throw Exception(data['message'] ?? 'Gagal memuat laporan revenue.');
-  }
+  }) =>
+      _kpiApi.getAdminRevenueReport(
+        month: month,
+        year: year,
+        forceRefresh: forceRefresh,
+      );
 
-  Future<void> saveTarget(Map<String, dynamic> targetData) async {
-    final response = await _post(
-      _uri(ApiConstants.adminTargets),
-      body: jsonEncode(targetData),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return;
-    }
-    throw Exception(data['message'] ?? 'Gagal menyimpan target.');
-  }
+  Future<void> saveTarget(Map<String, dynamic> targetData) =>
+      _kpiApi.saveTarget(targetData);
 
-  // --- Admin User Management ---
-  Future<List<dynamic>> getAdminUsers({bool forceRefresh = false}) async {
-    final response = await _get(
-      _uri(ApiConstants.adminUsers),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data['data'] ?? [];
-    }
-    throw Exception(data['message'] ?? 'Gagal memuat user.');
-  }
+  // --- Admin User Management Domain ---
+  Future<List<dynamic>> getAdminUsers({bool forceRefresh = false}) =>
+      _userApi.getAdminUsers(forceRefresh: forceRefresh);
 
-  Future<List<dynamic>> getSalesDropdown({bool forceRefresh = false}) async {
-    final response = await _get(
-      _uri(ApiConstants.adminSalesUsers),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data['data'] ?? [];
-    }
-    throw Exception(data['message'] ?? 'Gagal memuat daftar sales.');
-  }
+  Future<List<dynamic>> getSalesDropdown({bool forceRefresh = false}) =>
+      _userApi.getSalesDropdown(forceRefresh: forceRefresh);
 
-  Future<Map<String, dynamic>> createSalesUser(Map<String, dynamic> userData) async {
-    final response = await _post(
-      _uri(ApiConstants.adminUsers),
-      body: jsonEncode(userData),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      _invalidateGetCache();
-      return data['user'];
-    }
-    throw Exception(data['message'] ?? 'Gagal mendaftarkan sales.');
-  }
+  Future<Map<String, dynamic>> createSalesUser(
+    Map<String, dynamic> userData,
+  ) =>
+      _userApi.createSalesUser(userData);
 
-  Future<Map<String, dynamic>> updateAdminUser(int userId, Map<String, dynamic> userData) async {
-    final response = await _put(
-      _uri('${ApiConstants.adminUsers}/$userId'),
-      body: jsonEncode(userData),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      _invalidateGetCache();
-      return data['user'] ?? data;
-    }
-    throw Exception(data['message'] ?? 'Gagal memperbarui user.');
-  }
+  Future<Map<String, dynamic>> updateAdminUser(
+    int userId,
+    Map<String, dynamic> userData,
+  ) =>
+      _userApi.updateAdminUser(userId, userData);
 
-  Future<void> changeSalesPassword(int userId, String newPassword) async {
-    await updateAdminUser(userId, {'password': newPassword});
-  }
+  Future<void> changeSalesPassword(int userId, String newPassword) =>
+      _userApi.changeSalesPassword(userId, newPassword);
 
-  // --- Visit Schedules & Route Planning ---
+  // --- Visit Schedules & Route Planning Domain ---
   Future<List<dynamic>> getSchedules({
     String? date,
     String? status,
     int? userId,
     bool forceRefresh = false,
-  }) async {
-    final response = await _get(
-      _uri(ApiConstants.schedules, {
-        'date': date,
-        'status': status,
-        'user_id': userId,
-      }),
-      forceRefresh: forceRefresh,
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200) {
-      return data['data'] ?? [];
-    }
-    throw Exception(data['message'] ?? 'Gagal memuat jadwal kunjungan.');
-  }
+  }) =>
+      _scheduleApi.getSchedules(
+        date: date,
+        status: status,
+        userId: userId,
+        forceRefresh: forceRefresh,
+      );
 
-  Future<Map<String, dynamic>> createSchedule(Map<String, dynamic> scheduleData) async {
-    final response = await _post(
-      _uri(ApiConstants.schedules),
-      body: jsonEncode(scheduleData),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return data['schedule'];
-    }
-    throw Exception(data['message'] ?? 'Gagal membuat jadwal.');
-  }
+  Future<Map<String, dynamic>> createSchedule(
+    Map<String, dynamic> scheduleData,
+  ) =>
+      _scheduleApi.createSchedule(scheduleData);
 
-  Future<List<dynamic>> bulkAssignSchedules(Map<String, dynamic> payload) async {
-    final response = await _post(
-      _uri(ApiConstants.adminBulkSchedules),
-      body: jsonEncode(payload),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return data['schedules'] ?? [];
-    }
-    throw Exception(data['message'] ?? 'Gagal membuat jadwal rute bulk.');
-  }
+  Future<List<dynamic>> bulkAssignSchedules(
+    Map<String, dynamic> payload,
+  ) =>
+      _scheduleApi.bulkAssignSchedules(payload);
 
-  Future<Map<String, dynamic>> updateSchedule(int scheduleId, Map<String, dynamic> payload) async {
-    final response = await _put(
-      _uri('${ApiConstants.schedules}/$scheduleId'),
-      body: jsonEncode(payload),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return data['schedule'];
-    }
-    throw Exception(data['message'] ?? 'Gagal memperbarui jadwal.');
-  }
+  Future<Map<String, dynamic>> updateSchedule(
+    int scheduleId,
+    Map<String, dynamic> payload,
+  ) =>
+      _scheduleApi.updateSchedule(scheduleId, payload);
 
-  Future<void> deleteSchedule(int scheduleId) async {
-    final response = await _delete(_uri('${ApiConstants.schedules}/$scheduleId'));
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      final data = jsonDecode(response.body);
-      throw Exception(data['message'] ?? 'Gagal menghapus jadwal.');
-    }
-  }
+  Future<void> deleteSchedule(int scheduleId) =>
+      _scheduleApi.deleteSchedule(scheduleId);
 
-  // --- Sales Inventory (Stok Bawaan Kanvas) ---
+  // --- Sales Inventory (Stok Bawaan Kanvas) Domain ---
+  Future<Map<String, dynamic>> getSalesInventory({String? date}) =>
+      _inventoryApi.getSalesInventory(date: date);
 
-  /// GET /api/sales/inventory?date=YYYY-MM-DD
-  Future<Map<String, dynamic>> getSalesInventory({String? date}) async {
-    final response = await _get(
-      _uri(ApiConstants.salesInventory, {'date': date}),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return data as Map<String, dynamic>;
-    }
-    throw Exception(data['message'] ?? 'Gagal mengambil stok bawaan.');
-  }
+  Future<Map<String, dynamic>> saveSalesInventory(
+    Map<String, dynamic> payload,
+  ) =>
+      _inventoryApi.saveSalesInventory(payload);
 
-  /// POST /api/sales/inventory
-  Future<Map<String, dynamic>> saveSalesInventory(Map<String, dynamic> payload) async {
-    final response = await _post(
-      _uri(ApiConstants.salesInventory),
-      body: jsonEncode(payload),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return data as Map<String, dynamic>;
-    }
-    throw Exception(data['message'] ?? 'Gagal menyimpan stok bawaan.');
-  }
+  Future<Map<String, dynamic>> getSalesInventoryProducts() =>
+      _inventoryApi.getSalesInventoryProducts();
 
-  /// GET /api/sales/inventory/products – returns carried stock for today's POS
-  Future<Map<String, dynamic>> getSalesInventoryProducts() async {
-    final response = await _get(
-      _uri(ApiConstants.salesInventoryProducts),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return data as Map<String, dynamic>;
-    }
-    throw Exception(data['message'] ?? 'Gagal mengambil stok bawaan untuk POS.');
-  }
-
-  /// GET /api/sales/inventory/history?page=&per_page=&start_date=&end_date=
   Future<List<dynamic>> getSalesInventoryHistory({
     int? page,
     int? perPage,
     String? startDate,
     String? endDate,
-  }) async {
-    final res = await getSalesInventoryHistoryPaginated(
-      page: page,
-      perPage: perPage,
-      startDate: startDate,
-      endDate: endDate,
-    );
-    return res['data'] as List<dynamic>? ?? [];
-  }
+  }) =>
+      _inventoryApi.getSalesInventoryHistory(
+        page: page,
+        perPage: perPage,
+        startDate: startDate,
+        endDate: endDate,
+      );
 
   Future<Map<String, dynamic>> getSalesInventoryHistoryPaginated({
     int? page,
     int? perPage,
     String? startDate,
     String? endDate,
-  }) async {
-    final response = await _get(
-      _uri(ApiConstants.salesInventoryHistory, {
-        'page': page,
-        'per_page': perPage,
-        'start_date': startDate,
-        'end_date': endDate,
-      }),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return {
-        'data': data['data'] ?? data['inventories'] ?? [],
-        'meta': data['meta'] ?? {},
-      };
-    }
-    throw Exception(data['message'] ?? 'Gagal mengambil riwayat stok bawaan.');
-  }
+  }) =>
+      _inventoryApi.getSalesInventoryHistoryPaginated(
+        page: page,
+        perPage: perPage,
+        startDate: startDate,
+        endDate: endDate,
+      );
 
-  /// GET /api/admin/inventory?page=&per_page=&user_id=&date=&start_date=&end_date=
   Future<List<dynamic>> getAdminInventory({
     int? page,
     int? perPage,
@@ -772,17 +341,15 @@ class ApiService {
     String? date,
     String? startDate,
     String? endDate,
-  }) async {
-    final res = await getAdminInventoryPaginated(
-      page: page,
-      perPage: perPage,
-      userId: userId,
-      date: date,
-      startDate: startDate,
-      endDate: endDate,
-    );
-    return res['data'] as List<dynamic>? ?? [];
-  }
+  }) =>
+      _inventoryApi.getAdminInventory(
+        page: page,
+        perPage: perPage,
+        userId: userId,
+        date: date,
+        startDate: startDate,
+        endDate: endDate,
+      );
 
   Future<Map<String, dynamic>> getAdminInventoryPaginated({
     int? page,
@@ -791,24 +358,13 @@ class ApiService {
     String? date,
     String? startDate,
     String? endDate,
-  }) async {
-    final response = await _get(
-      _uri(ApiConstants.adminInventory, {
-        'page': page,
-        'per_page': perPage,
-        'user_id': userId,
-        'date': date,
-        'start_date': startDate,
-        'end_date': endDate,
-      }),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return {
-        'data': data['data'] ?? data['inventories'] ?? [],
-        'meta': data['meta'] ?? {},
-      };
-    }
-    throw Exception(data['message'] ?? 'Gagal mengambil inventaris.');
-  }
+  }) =>
+      _inventoryApi.getAdminInventoryPaginated(
+        page: page,
+        perPage: perPage,
+        userId: userId,
+        date: date,
+        startDate: startDate,
+        endDate: endDate,
+      );
 }

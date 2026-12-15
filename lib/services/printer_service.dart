@@ -138,15 +138,46 @@ class PrinterService {
       );
     }
 
-    final bytes = escPosHex != null && escPosHex.trim().isNotEmpty
-        ? hexToBytes(escPosHex)
-        : utf8.encode(plainText58mm);
+    List<int> bytes = [];
+    bytes.addAll([27, 64]);
+
+    if (escPosHex != null && escPosHex.trim().isNotEmpty) {
+      bytes.addAll(hexToBytes(escPosHex));
+    } else {
+      final sanitized = plainText58mm
+          .replaceAll('–', '-')
+          .replaceAll('—', '-')
+          .replaceAll('“', '"')
+          .replaceAll('”', '"')
+          .replaceAll('‘', "'")
+          .replaceAll('’', "'");
+      bytes.addAll(utf8.encode(sanitized));
+    }
+
     if (bytes.isEmpty) {
       throw const PrinterException('Data struk kosong, tidak ada yang dicetak.');
     }
 
-    if (!await PrintBluetoothThermal.writeBytes(bytes)) {
-      throw const PrinterException('Printer menolak data struk.');
+    // Send in chunks (e.g. 128 bytes per chunk) to prevent Bluetooth buffer overflow on thermal printers
+    const chunkSize = 128;
+    bool success = true;
+
+    for (var i = 0; i < bytes.length; i += chunkSize) {
+      final end = (i + chunkSize < bytes.length) ? i + chunkSize : bytes.length;
+      final chunk = bytes.sublist(i, end);
+
+      final sent = await PrintBluetoothThermal.writeBytes(chunk);
+      if (!sent) {
+        success = false;
+        break;
+      }
+      await Future.delayed(const Duration(milliseconds: 25));
+    }
+
+    if (!success) {
+      throw const PrinterException(
+        'Printer menolak data struk. Pastikan kertas terpasang, penutup printer tertutup rapat, dan printer menyala.',
+      );
     }
   }
 

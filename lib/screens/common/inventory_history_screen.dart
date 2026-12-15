@@ -353,6 +353,7 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
                     onRefresh: _loadHistory,
                     child: ListView.separated(
                       controller: _scrollController,
+                      cacheExtent: 400,
                       padding: const EdgeInsets.all(12),
                       itemCount: _inventories.length + (_isLoadingMore ? 1 : 0),
                       separatorBuilder: (_, _) => const SizedBox(height: 12),
@@ -369,7 +370,9 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
                           );
                         }
                         final inv = _inventories[index] as Map<String, dynamic>;
-                        return _buildInventoryCard(inv);
+                        return RepaintBoundary(
+                          child: _buildInventoryCard(inv),
+                        );
                       },
                     ),
                   ),

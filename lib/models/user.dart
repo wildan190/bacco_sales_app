@@ -15,17 +15,22 @@ class User {
     this.isActive = true,
   });
 
-  bool get isAdmin => role == 'admin';
+  bool get isSuperAdmin => role == 'superadmin' || role == 'super_admin';
+  bool get isAdmin => role == 'admin' || role == 'superadmin' || role == 'super_admin';
   bool get isSales => role == 'sales';
 
   factory User.fromJson(Map<String, dynamic> json) {
     return User(
-      id: json['id'] is int ? json['id'] : int.parse(json['id'].toString()),
-      name: json['name'] ?? '',
-      email: json['email'] ?? '',
-      phone: json['phone'],
-      role: json['role'] ?? 'sales',
-      isActive: json['is_active'] == true || json['is_active'] == 1,
+      id: json['id'] is int
+          ? json['id'] as int
+          : int.tryParse(json['id']?.toString() ?? '0') ?? 0,
+      name: json['name']?.toString() ?? '',
+      email: json['email']?.toString() ?? '',
+      phone: json['phone']?.toString(),
+      role: json['role']?.toString() ?? 'sales',
+      isActive: json['is_active'] == true ||
+          json['is_active'] == 1 ||
+          json['is_active'] == '1',
     );
   }
 

@@ -26,7 +26,8 @@ class ExpiringMemoryCache<T> {
     bool Function(T value)? shouldCache,
   }) {
     if (forceRefresh) {
-      clear();
+      _entries.remove(key);
+      _inFlight.remove(key);
     } else {
       final cached = _entries.remove(key);
       if (cached != null) {

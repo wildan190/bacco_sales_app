@@ -1,4 +1,4 @@
-package com.example.bacco_sales_app
+package com.bacco.sales
 
 import io.flutter.embedding.android.FlutterActivity
 

@@ -135,6 +135,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                     )
                   : ListView.separated(
                       controller: _scrollController,
+                      cacheExtent: 400,
                       padding: const EdgeInsets.all(12),
                       itemCount: _orders.length + (_isLoadingMore ? 1 : 0),
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
@@ -151,34 +152,36 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                           );
                         }
                         final order = _orders[index];
-                        return Card(
-                          elevation: 1,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: Colors.green.shade100,
-                              child: const Icon(Icons.receipt, color: Colors.green),
+                        return RepaintBoundary(
+                          child: Card(
+                            elevation: 1,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            child: ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor: Colors.green.shade100,
+                                child: const Icon(Icons.receipt, color: Colors.green),
+                              ),
+                              title: Text(
+                                order.invoiceNumber,
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                              ),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('Toko: ${order.storeName ?? "-"}'),
+                                  Text(
+                                    'Total: ${currencyFormatter.format(order.totalAmount)} • Kembalian: ${currencyFormatter.format(order.changeDue)}',
+                                    style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.black87),
+                                  ),
+                                ],
+                              ),
+                              trailing: IconButton(
+                                icon: const Icon(Icons.print, color: Colors.brown),
+                                tooltip: 'Lihat & Print Struk',
+                                onPressed: () => _openReceipt(order),
+                              ),
+                              onTap: () => _openReceipt(order),
                             ),
-                            title: Text(
-                              order.invoiceNumber,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('Toko: ${order.storeName ?? "-"}'),
-                                Text(
-                                  'Total: ${currencyFormatter.format(order.totalAmount)} • Kembalian: ${currencyFormatter.format(order.changeDue)}',
-                                  style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.black87),
-                                ),
-                              ],
-                            ),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.print, color: Colors.brown),
-                              tooltip: 'Lihat & Print Struk',
-                              onPressed: () => _openReceipt(order),
-                            ),
-                            onTap: () => _openReceipt(order),
                           ),
                         );
                       },

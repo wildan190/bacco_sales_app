@@ -6,6 +6,7 @@ import 'admin_visit_gallery_screen.dart';
 import 'product_management_screen.dart';
 import 'store_management_screen.dart';
 import 'user_management_screen.dart';
+import '../../widgets/changelog_dialog.dart';
 import '../../widgets/keep_alive_page.dart';
 
 class AdminMainScreen extends StatefulWidget {
@@ -32,6 +33,9 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
   void initState() {
     super.initState();
     _pageController = PageController();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ChangelogDialog.checkAndShow(context);
+    });
   }
 
   @override

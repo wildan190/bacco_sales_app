@@ -22,13 +22,14 @@ class StoreListScreen extends StatefulWidget {
 
 class _StoreListScreenState extends State<StoreListScreen> {
   final _searchController = TextEditingController();
+  DateTime _selectedDate = DateTime.now();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Provider.of<StoreProvider>(context, listen: false).loadStores();
-      Provider.of<ScheduleProvider>(context, listen: false).loadSchedules();
+      _loadSchedulesForSelectedDate();
     });
   }
 
@@ -36,6 +37,55 @@ class _StoreListScreenState extends State<StoreListScreen> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  String get _dateString {
+    return '${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}';
+  }
+
+  String get _dateLabel {
+    const months = [
+      '',
+      'Januari',
+      'Februari',
+      'Maret',
+      'April',
+      'Mei',
+      'Juni',
+      'Juli',
+      'Agustus',
+      'September',
+      'Oktober',
+      'November',
+      'Desember',
+    ];
+    return '${_selectedDate.day} ${months[_selectedDate.month]} ${_selectedDate.year}';
+  }
+
+  void _loadSchedulesForSelectedDate() {
+    Provider.of<ScheduleProvider>(context, listen: false).loadSchedules(
+      date: _dateString,
+      forceRefresh: true,
+    );
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2025),
+      lastDate: DateTime.now().add(const Duration(days: 60)),
+      locale: const Locale('id', 'ID'),
+      helpText: 'PILIH TANGGAL KUNJUNGAN TOKO',
+      cancelText: 'BATAL',
+      confirmText: 'PILIH',
+    );
+    if (picked != null && picked != _selectedDate) {
+      setState(() {
+        _selectedDate = picked;
+      });
+      _loadSchedulesForSelectedDate();
+    }
   }
 
   void _onSearch(String query) {
@@ -116,10 +166,76 @@ class _StoreListScreenState extends State<StoreListScreen> {
       ),
       body: Column(
         children: [
+          // ── Date Selector Bar ─────────────────────────────────────
+          Container(
+            margin: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: _storeBorderRadius,
+              border: Border.all(color: Colors.brown.shade200),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 4,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.calendar_month_rounded,
+                  color: Colors.brown.shade800,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Tanggal Kunjungan:',
+                        style: TextStyle(fontSize: 11, color: Colors.grey),
+                      ),
+                      Text(
+                        _dateLabel,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.brown.shade900,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                ElevatedButton.icon(
+                  onPressed: _pickDate,
+                  icon: const Icon(Icons.edit_calendar_rounded, size: 14),
+                  label: const Text(
+                    'Pilih Tanggal',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.brown.shade800,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: _storeBorderRadius,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
           // Schedule & GPS Route Banner
           if (scheduleProvider.schedules.isNotEmpty)
             Container(
-              margin: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+              margin: const EdgeInsets.fromLTRB(12, 6, 12, 2),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -148,9 +264,9 @@ class _StoreListScreenState extends State<StoreListScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Rute Penjadwalan Hari Ini',
-                          style: TextStyle(
+                        Text(
+                          'Rute Kunjungan ($_dateLabel)',
+                          style: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
                             fontSize: 13,
@@ -234,11 +350,8 @@ class _StoreListScreenState extends State<StoreListScreen> {
                             child: Text('Tidak ada data toko ditemukan.'),
                           )
                         : ListView.separated(
-                            cacheExtent: 300,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
+                            cacheExtent: 400,
+                            padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
                             itemCount: storeProvider.stores.length,
                             separatorBuilder: (_, _) =>
                                 const SizedBox(height: 10),
@@ -251,6 +364,51 @@ class _StoreListScreenState extends State<StoreListScreen> {
                           ),
                   ),
           ),
+          if (storeProvider.lastStorePage > 1)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 6,
+                    offset: const Offset(0, -2),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: storeProvider.currentStorePage > 1
+                        ? () => storeProvider.goToStorePage(storeProvider.currentStorePage - 1)
+                        : null,
+                    icon: const Icon(Icons.chevron_left, size: 18),
+                    label: const Text('Sebelumnya'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                  ),
+                  Text(
+                    'Hal ${storeProvider.currentStorePage} dari ${storeProvider.lastStorePage}',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: storeProvider.currentStorePage < storeProvider.lastStorePage
+                        ? () => storeProvider.goToStorePage(storeProvider.currentStorePage + 1)
+                        : null,
+                    label: const Text('Berikutnya'),
+                    icon: const Icon(Icons.chevron_right, size: 18),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
