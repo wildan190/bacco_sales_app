@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/kpi.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/kpi_provider.dart';
 import '../../services/api_service.dart';
@@ -34,7 +35,6 @@ class _AdminRevenueScreenState extends State<AdminRevenueScreen> {
     final apiService = ApiService();
     final kpiProvider = Provider.of<KpiProvider>(context, listen: false);
 
-    // Fetch active sales users for dropdown
     List<dynamic> salesList = [];
     try {
       salesList = await apiService.getSalesDropdown();
@@ -55,119 +55,120 @@ class _AdminRevenueScreenState extends State<AdminRevenueScreen> {
       builder: (ctx) => TextEditingControllerScope(
         initialValues: const ['', '', ''],
         builder: (ctx, controllers) => StatefulBuilder(
-            builder: (context, setModalState) {
-              return AlertDialog(
-                title: const Text('Tetapkan Target Sales (KPI)'),
-                content: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      DropdownButtonFormField<int>(
-                        initialValue: selectedUserId,
-                        decoration: const InputDecoration(
-                          labelText: 'Pilih Sales',
-                        ),
-                        items: salesList.map<DropdownMenuItem<int>>((s) {
-                          return DropdownMenuItem<int>(
-                            value: s['id'] as int,
-                            child: Text(
-                              '${s['name']} (${s['phone'] ?? s['email']})',
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setModalState(() => selectedUserId = val);
-                          }
-                        },
+          builder: (context, setModalState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              title: const Text('Tetapkan Target Sales (KPI)'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<int>(
+                      initialValue: selectedUserId,
+                      decoration: const InputDecoration(
+                        labelText: 'Pilih Sales',
                       ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: controllers[0],
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Target Revenue (Rp)',
-                          prefixText: 'Rp ',
-                          hintText: '15000000',
-                        ),
+                      items: salesList.map<DropdownMenuItem<int>>((s) {
+                        return DropdownMenuItem<int>(
+                          value: s['id'] as int,
+                          child: Text(
+                            '${s['name']} (${s['phone'] ?? s['email']})',
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: (val) {
+                        if (val != null) {
+                          setModalState(() => selectedUserId = val);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: controllers[0],
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Target Revenue (Rp)',
+                        prefixText: 'Rp ',
+                        hintText: '15000000',
                       ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: controllers[1],
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Target Jumlah Kunjungan',
-                          hintText: '40',
-                        ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: controllers[1],
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Target Jumlah Kunjungan',
+                        hintText: '40',
                       ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: controllers[2],
-                        decoration: const InputDecoration(
-                          labelText: 'Catatan Target (opsional)',
-                        ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: controllers[2],
+                      decoration: const InputDecoration(
+                        labelText: 'Catatan Target (opsional)',
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('Batal'),
-                  ),
-                  ElevatedButton(
-                    onPressed: () async {
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Batal'),
+                ),
+                ElevatedButton(
+                  onPressed: () async {
                     final targetRev =
                         double.tryParse(controllers[0].text.trim()) ?? 0.0;
                     final targetVis =
                         int.tryParse(controllers[1].text.trim()) ?? 0;
                     final notes = controllers[2].text.trim();
 
-                      if (targetRev <= 0) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Target revenue harus lebih dari 0.'),
-                          ),
-                        );
-                        return;
-                      }
-
-                      Navigator.pop(ctx);
-                      final now = DateTime.now();
-                      final success = await kpiProvider.saveTarget(
-                        userId: selectedUserId,
-                        month: now.month,
-                        year: now.year,
-                        targetRevenue: targetRev,
-                        targetVisits: targetVis,
-                        notes: notes,
+                    if (targetRev <= 0) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Target revenue harus lebih dari 0.'),
+                        ),
                       );
+                      return;
+                    }
 
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              success
-                                  ? 'Target KPI berhasil disimpan!'
-                                  : 'Gagal menyimpan target.',
-                            ),
-                            backgroundColor: success
-                                ? Colors.green
-                                : Colors.red,
+                    Navigator.pop(ctx);
+                    final now = DateTime.now();
+                    final success = await kpiProvider.saveTarget(
+                      userId: selectedUserId,
+                      month: now.month,
+                      year: now.year,
+                      targetRevenue: targetRev,
+                      targetVisits: targetVis,
+                      notes: notes,
+                    );
+
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            success
+                                ? 'Target KPI berhasil disimpan!'
+                                : 'Gagal menyimpan target.',
                           ),
-                        );
-                      }
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.brown.shade800,
-                      foregroundColor: Colors.white,
-                    ),
-                    child: const Text('Simpan'),
+                          backgroundColor: success ? Colors.green : Colors.red,
+                        ),
+                      );
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.brown.shade800,
+                    foregroundColor: Colors.white,
                   ),
-                ],
-              );
-            },
-          ),
+                  child: const Text('Simpan'),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -179,6 +180,7 @@ class _AdminRevenueScreenState extends State<AdminRevenueScreen> {
     final summary = kpiProvider.adminSummary;
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF8F5F2),
       appBar: AppBar(
         title: const Text('Laporan Revenue & KPI Admin'),
         backgroundColor: Colors.brown.shade900,
@@ -206,138 +208,205 @@ class _AdminRevenueScreenState extends State<AdminRevenueScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Total Overall Revenue Card
-                    Card(
-                      elevation: 3,
-                      shape: RoundedRectangleBorder(
+                    // Total Overall Revenue Card (Light & Modern M3 Style)
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
                         borderRadius: BorderRadius.circular(16),
-                      ),
-                      color: Colors.brown.shade900,
-                      child: Padding(
-                        padding: const EdgeInsets.all(20.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Row(
-                              children: [
-                                Icon(
-                                  Icons.monetization_on,
-                                  color: Colors.amber,
-                                  size: 24,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  'TOTAL REVENUE KESELURUHAN',
-                                  style: TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                    letterSpacing: 1.2,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              summary != null
-                                  ? currencyFormatter.format(
-                                      summary.totalRevenue,
-                                    )
-                                  : 'Rp 0',
-                              style: const TextStyle(
-                                fontSize: 28,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Total Transaksi: ${summary?.totalOrders ?? 0}',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                Text(
-                                  'Kunjungan: ${summary?.totalVisits ?? 0}',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: LinearProgressIndicator(
-                                value:
-                                    summary != null &&
-                                        summary.totalTargetRevenue > 0
-                                    ? (summary.totalRevenue /
-                                              summary.totalTargetRevenue)
-                                          .clamp(0.0, 1.0)
-                                    : 0.0,
-                                minHeight: 6,
-                                backgroundColor: Colors.white24,
-                                valueColor: const AlwaysStoppedAnimation<Color>(
-                                  Colors.amber,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Target Keseluruhan: ${summary != null ? currencyFormatter.format(summary.totalTargetRevenue) : "Rp 0"} (${summary?.targetAchievementPercentage.toStringAsFixed(1) ?? "0"}%)',
-                              style: const TextStyle(
-                                color: Colors.amber,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
+                        border: Border.all(
+                          color: Colors.brown.shade200,
+                          width: 1,
                         ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.brown.withValues(alpha: 0.04),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: Colors.brown.shade50,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(
+                                  Icons.monetization_on,
+                                  color: Colors.brown.shade800,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              const Text(
+                                'TOTAL REVENUE KESELURUHAN',
+                                style: TextStyle(
+                                  color: Colors.grey,
+                                  fontSize: 11,
+                                  letterSpacing: 1.1,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            summary != null
+                                ? currencyFormatter.format(summary.totalRevenue)
+                                : 'Rp 0',
+                            style: TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.brown.shade900,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Total Transaksi: ${summary?.totalOrders ?? 0}',
+                                style: TextStyle(
+                                  color: Colors.grey.shade700,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              Text(
+                                'Kunjungan: ${summary?.totalVisits ?? 0}',
+                                style: TextStyle(
+                                  color: Colors.grey.shade700,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value:
+                                  summary != null &&
+                                      summary.totalTargetRevenue > 0
+                                  ? (summary.totalRevenue /
+                                            summary.totalTargetRevenue)
+                                        .clamp(0.0, 1.0)
+                                  : 0.0,
+                              minHeight: 6,
+                              backgroundColor: Colors.grey.shade200,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Colors.brown.shade700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Target Keseluruhan: ${summary != null ? currencyFormatter.format(summary.totalTargetRevenue) : "Rp 0"} (${summary?.targetAchievementPercentage.toStringAsFixed(1) ?? "0"}%)',
+                            style: TextStyle(
+                              color: Colors.brown.shade800,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 12),
 
-                    // Quick Shortcut: Foto Kunjungan Sales
-                    Card(
-                      elevation: 1,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: Colors.brown.shade200),
+                    // Quick Shortcut: Galeri Foto Kunjungan Sales
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
                       ),
-                      color: Colors.brown.shade50,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.brown.shade200),
+                      ),
                       child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
                         leading: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: Colors.brown.shade800,
+                            color: Colors.brown.shade50,
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: const Icon(Icons.photo_library_rounded, color: Colors.white, size: 22),
+                          child: Icon(
+                            Icons.photo_library_rounded,
+                            color: Colors.brown.shade800,
+                            size: 20,
+                          ),
                         ),
                         title: const Text(
                           'Galeri Foto Kunjungan Sales',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
                         ),
                         subtitle: const Text(
-                          'Lihat foto check-in, detail toko, jam, dan lokasi GPS',
-                          style: TextStyle(fontSize: 12),
+                          'Lihat foto check-in, detail toko, dan lokasi GPS',
+                          style: TextStyle(fontSize: 11),
                         ),
-                        trailing: const Icon(Icons.chevron_right_rounded, color: Colors.brown),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: Colors.brown.shade700,
+                          size: 20,
+                        ),
                         onTap: () {
                           Navigator.push(
                             context,
-                            MaterialPageRoute(builder: (_) => const AdminVisitGalleryScreen()),
+                            MaterialPageRoute(
+                              builder: (_) => const AdminVisitGalleryScreen(),
+                            ),
                           );
                         },
                       ),
                     ),
                     const SizedBox(height: 16),
+
+                    // ── Leaderboard Top 3 Podium ──────────────────────────
+                    if (kpiProvider.salesBreakdown.isNotEmpty) ...[
+                      const Text(
+                        '🏆 Peringkat Sales Terbaik (Leaderboard)',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: Colors.brown.shade200),
+                        ),
+                        child: Column(
+                          children: [
+                            for (
+                              var i = 0;
+                              i < kpiProvider.salesBreakdown.take(3).length;
+                              i++
+                            ) ...[
+                              if (i > 0) const SizedBox(height: 6),
+                              _buildLeaderboardPodiumRow(
+                                rank: i + 1,
+                                sales: kpiProvider.salesBreakdown[i],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Section Title & Set Target Action
                     Row(
@@ -346,7 +415,7 @@ class _AdminRevenueScreenState extends State<AdminRevenueScreen> {
                         const Text(
                           'Kinerja Masing-Masing Sales',
                           style: TextStyle(
-                            fontSize: 16,
+                            fontSize: 15,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -362,6 +431,8 @@ class _AdminRevenueScreenState extends State<AdminRevenueScreen> {
                     // Sales Breakdown List
                     if (kpiProvider.salesBreakdown.isEmpty)
                       const Card(
+                        elevation: 0,
+                        color: Colors.white,
                         child: Padding(
                           padding: EdgeInsets.all(24.0),
                           child: Center(
@@ -379,186 +450,185 @@ class _AdminRevenueScreenState extends State<AdminRevenueScreen> {
                           final sales = kpiProvider.salesBreakdown[index];
                           final rank = index + 1;
 
-                          return Card(
-                            elevation: 2,
-                            shape: RoundedRectangleBorder(
+                          return Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
                               borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: Colors.grey.shade200),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.02),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 1),
+                                ),
+                              ],
                             ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(16.0),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      CircleAvatar(
-                                        backgroundColor: rank == 1
-                                            ? Colors.amber
-                                            : Colors.grey.shade300,
-                                        foregroundColor: rank == 1
-                                            ? Colors.brown.shade900
-                                            : Colors.black87,
-                                        radius: 16,
-                                        child: Text(
-                                          '#$rank',
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 12,
-                                          ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    CircleAvatar(
+                                      backgroundColor: rank == 1
+                                          ? Colors.amber
+                                          : Colors.grey.shade300,
+                                      foregroundColor: rank == 1
+                                          ? Colors.brown.shade900
+                                          : Colors.black87,
+                                      radius: 16,
+                                      child: Text(
+                                        '#$rank',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
                                         ),
                                       ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              sales.name,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 15,
-                                              ),
-                                            ),
-                                            Text(
-                                              '${sales.email} • ${sales.phone ?? "-"}',
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                color: Colors.black54,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.brown.shade50,
-                                          borderRadius: BorderRadius.circular(
-                                            8,
-                                          ),
-                                        ),
-                                        child: Column(
-                                          children: [
-                                            const Text(
-                                              'Skor KPI',
-                                              style: TextStyle(
-                                                fontSize: 10,
-                                                color: Colors.black54,
-                                              ),
-                                            ),
-                                            Text(
-                                              '${sales.kpiScore}',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 14,
-                                                color: Colors.brown.shade900,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const Divider(height: 20),
-
-                                  // Revenue Stats
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Column(
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          const Text(
-                                            'Revenue Tercapai',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: Colors.black54,
+                                          Text(
+                                            sales.name,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 15,
                                             ),
                                           ),
                                           Text(
-                                            currencyFormatter.format(
-                                              sales.actualRevenue,
-                                            ),
+                                            '${sales.email} • ${sales.phone ?? "-"}',
                                             style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          const Text(
-                                            'Target Revenue',
-                                            style: TextStyle(
-                                              fontSize: 11,
+                                              fontSize: 12,
                                               color: Colors.black54,
                                             ),
                                           ),
-                                          Text(
-                                            currencyFormatter.format(
-                                              sales.targetRevenue,
-                                            ),
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 14,
-                                            ),
-                                          ),
                                         ],
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-
-                                  // Progress Bar Revenue
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(4),
-                                    child: LinearProgressIndicator(
-                                      value:
-                                          (sales.revenueAchievementPercentage /
-                                                  100)
-                                              .clamp(0.0, 1.0),
-                                      minHeight: 8,
-                                      backgroundColor: Colors.grey.shade200,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                        sales.revenueAchievementPercentage >=
-                                                100
-                                            ? Colors.green
-                                            : Colors.brown,
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        'Realisasi Revenue: ${sales.revenueAchievementPercentage.toStringAsFixed(1)}%',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          color: Colors.black54,
-                                        ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
                                       ),
-                                      Text(
-                                        'Kunjungan: ${sales.actualVisits}/${sales.targetVisits} (${sales.visitAchievementPercentage.toStringAsFixed(0)}%)',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          color: Colors.black54,
-                                        ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.brown.shade50,
+                                        borderRadius: BorderRadius.circular(8),
                                       ),
-                                    ],
+                                      child: Column(
+                                        children: [
+                                          const Text(
+                                            'Skor KPI',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              color: Colors.black54,
+                                            ),
+                                          ),
+                                          Text(
+                                            '${sales.kpiScore}',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 14,
+                                              color: Colors.brown.shade900,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const Divider(height: 20),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Revenue Tercapai',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.black54,
+                                          ),
+                                        ),
+                                        Text(
+                                          currencyFormatter.format(
+                                            sales.actualRevenue,
+                                          ),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        const Text(
+                                          'Target Revenue',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.black54,
+                                          ),
+                                        ),
+                                        Text(
+                                          currencyFormatter.format(
+                                            sales.targetRevenue,
+                                          ),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: LinearProgressIndicator(
+                                    value:
+                                        (sales.revenueAchievementPercentage /
+                                                100)
+                                            .clamp(0.0, 1.0),
+                                    minHeight: 8,
+                                    backgroundColor: Colors.grey.shade200,
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      sales.revenueAchievementPercentage >= 100
+                                          ? Colors.green
+                                          : Colors.brown,
+                                    ),
                                   ),
-                                ],
-                              ),
+                                ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Realisasi Revenue: ${sales.revenueAchievementPercentage.toStringAsFixed(1)}%',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.black54,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Kunjungan: ${sales.actualVisits}/${sales.targetVisits} (${sales.visitAchievementPercentage.toStringAsFixed(0)}%)',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.black54,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
                           );
                         },
@@ -567,6 +637,63 @@ class _AdminRevenueScreenState extends State<AdminRevenueScreen> {
                 ),
               ),
             ),
+    );
+  }
+
+  Widget _buildLeaderboardPodiumRow({
+    required int rank,
+    required SalesPerformanceItem sales,
+  }) {
+    const medals = ['🥇', '🥈', '🥉'];
+    final colors = [
+      Colors.amber.shade700,
+      Colors.blueGrey.shade600,
+      Colors.brown.shade600,
+    ];
+    final color = colors[(rank - 1).clamp(0, colors.length - 1)];
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withOpacity(0.3)),
+      ),
+      child: Row(
+        children: [
+          Text(
+            medals[(rank - 1).clamp(0, medals.length - 1)],
+            style: const TextStyle(fontSize: 20),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  sales.name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+                Text(
+                  'Pencapaian: ${sales.revenueAchievementPercentage.toStringAsFixed(1)}%',
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            currencyFormatter.format(sales.actualRevenue),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              color: color,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
