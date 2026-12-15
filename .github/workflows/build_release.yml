@@ -2,15 +2,19 @@ name: Build and Release Flutter APK
 
 on:
   push:
+    branches:
+      - dev
+      - main
     tags:
       - 'v*' # Trigger otomatis saat push tag berawalan v (contoh: v1.0.0)
+  workflow_dispatch: # Tombol "Run workflow" manual di tab Actions GitHub
 
 permissions:
   contents: write
 
 jobs:
   build:
-    name: Build APK Release per ABI & Publish to GitHub Releases
+    name: Build APK Release per ABI & Publish to GitHub
     runs-on: ubuntu-latest
 
     steps:
@@ -45,7 +49,7 @@ jobs:
             build/app/outputs/flutter-apk/app-x86_64-release.apk
           name: Release ${{ github.ref_name }}
           body: |
-            🚀 **Pembaruan Aplikasi Bacco Sales (Versi ${{ github.ref_name }})**
+            🚀 **Pembaruan Aplikasi Bacco Sales (Build: ${{ github.ref_name }})**
             
             - 🛡️ **Dashboard SuperAdmin**: Manajemen role lengkap (SuperAdmin, Admin, Sales).
             - 📅 **Rute Kunjungan per Tanggal**: Pemilih tanggal kunjungan untuk sales lapangan.
