@@ -35,9 +35,11 @@ class OfflineSyncService extends ChangeNotifier {
 
   void _startConnectivityMonitoring() {
     _connectivityTimer?.cancel();
-    // Poll connectivity every 20 seconds to prevent cellular modem battery drain & heat
-    _connectivityTimer = Timer.periodic(const Duration(seconds: 20), (_) {
-      checkConnectivity();
+    // Hanya cek berkala tiap 60 detik jika sedang offline atau ada antrian data pending
+    _connectivityTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (!_isOnline || _pendingCount > 0) {
+        checkConnectivity();
+      }
     });
   }
 
